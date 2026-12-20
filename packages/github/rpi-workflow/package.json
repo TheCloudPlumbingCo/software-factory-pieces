@@ -1,0 +1,9 @@
+{
+	"name": "@software-factory/rpi-workflow",
+	"private": true,
+	"type": "module",
+	"description": "GitHub Action and scripts that run a slop factory command in a workspace repo.",
+	"scripts": {
+		"test": "vitest --run"
+	}
+}

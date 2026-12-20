@@ -1,0 +1,30 @@
+{
+  "name": "software-factory-pieces",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/core",
+    "packages/github/rpi-workflow",
+    "infra/azure"
+  ],
+  "scripts": {
+    "test": "bun run --filter '*' test",
+    "typecheck": "bun run --filter '*' typecheck",
+    "deploy:broker": "bash infra/azure/scripts/deploy.sh",
+    "deploy:broker:plan": "bash infra/azure/scripts/deploy.sh --plan"
+  },
+  "overrides": {
+    "@humanlayer/channels-delivery": "0.1.0",
+    "@effect/opentelemetry": "4.0.0",
+    "@effect/platform-browser": "4.0.0",
+    "@effect/platform-bun": "4.0.0",
+    "@effect/platform-node": "4.0.0",
+    "@effect/platform-node-shared": "4.0.0",
+    "@effect/sql-d1": "4.0.0",
+    "@effect/sql-pg": "4.0.0",
+    "@effect/sql-sqlite-do": "4.0.0",
+    "@effect/vitest": "4.0.0",
+    "effect": "4.0.0"
+  }
+}

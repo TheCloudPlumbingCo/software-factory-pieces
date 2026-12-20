@@ -1,0 +1,27 @@
+{
+	"name": "@software-factory/broker-azure",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "vitest --run",
+		"bundle": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=cjs --minify --sourcemap=linked --outfile=dist/server.js",
+		"typecheck": "tsc --noEmit -p tsconfig.json",
+		"start": "node dist/server.js"
+	},
+	"dependencies": {
+		"@azure/cosmos": "4.10.1",
+		"@azure/identity": "4.14.0",
+		"@effect/platform-node": "4.0.0",
+		"@humanlayer/channels-delivery": "0.1.0",
+		"@humanlayer/channels-github": "0.1.0",
+		"@software-factory/core": "*",
+		"effect": "4.0.0",
+		"jose": "6.2.14"
+	},
+	"devDependencies": {
+		"@effect/vitest": "4.0.0",
+		"esbuild": "0.28.2",
+		"typescript": "7.0.2",
+		"vitest": "5.0.1"
+	}
+}

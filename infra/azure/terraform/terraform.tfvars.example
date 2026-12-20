@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored.
+
+# Who gets the monthly budget alert.
+budget_alert_emails = ["you@example.com"]
+
+# The exact job_workflow_ref values that may ask the broker for tokens and report back.
+# Comma-separated. The first is this repo's reusable workflow; add your workspace repo's own workflows if they report too.
+oidc_allowed_workflow_ref = "YOUR_ORG/software-factory-pieces/.github/workflows/workspace.yml@refs/heads/main"

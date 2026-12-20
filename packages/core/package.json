@@ -1,0 +1,23 @@
+{
+	"name": "@software-factory/core",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./conformance/*": "./src/conformance/*.ts"
+	},
+	"scripts": {
+		"test": "vitest --run",
+		"typecheck": "tsc --noEmit -p tsconfig.json"
+	},
+	"devDependencies": {
+		"@effect/vitest": "4.0.0",
+		"typescript": "7.0.2",
+		"vitest": "5.0.1"
+	},
+	"dependencies": {
+		"@humanlayer/channels-delivery": "0.1.0",
+		"@humanlayer/channels-github": "0.1.0",
+		"effect": "4.0.0"
+	}
+}

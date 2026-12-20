@@ -1,0 +1,143 @@
+name: Slop factory workspace run
+description: >
+  Runs one command in a workspace repo: checks the workspace, downloads the workspace's repos
+  read-only, runs the agent, and posts the result on the workspace issue. Call it through the reusable workflow
+  .github/workflows/workspace.yml. It needs the workspace repo checked out first.
+
+inputs:
+  command:
+    description: The command to run. Today only research.
+    default: research
+  workspace:
+    description: Workspace id, a folder under workspaces/.
+    required: true
+  issue:
+    description: The workspace issue number. The result is posted there.
+    required: true
+  instructions:
+    description: Optional extra instructions. They are added to the issue title and body, never instead of them.
+    default: ''
+  workspace-dir:
+    description: Where the workspace repo is checked out.
+    default: workspace
+  default-branch:
+    description: The workspace repo's default branch. The research pull request targets it.
+    default: main
+  model:
+    description: Copilot model id for the agent. Empty uses the CLI default.
+    default: ''
+  copilot-token:
+    description: Token the Copilot CLI uses to sign in.
+    required: true
+  read-token:
+    description: Optional. Token with contents read on the workspace's repos. Without it, the broker makes one.
+    default: ''
+  publish-token:
+    description: Optional. Token with issues write and pull requests write on the workspace repo. Without it, the broker makes one.
+    default: ''
+  broker-origin:
+    description: The broker's https origin from the dispatch payload. Optional. With delivery-id it sends the final report.
+    default: ''
+  delivery-id:
+    description: The broker's delivery id from the dispatch payload. Optional.
+    default: ''
+  run-id:
+    description: >
+      A unique id for this hand-off, from the dispatch payload. Optional. If a bot comment on the issue already
+      holds this id, the run is skipped, so a repeated hand-off does not run twice.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Skip a repeat
+      id: repeat
+      shell: bash
+      env:
+        RUN_ID: ${{ inputs.run-id }}
+        ISSUE: ${{ inputs.issue }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "${{ github.action_path }}/scripts/check-repeat.sh"
+
+    # The broker makes both tokens after it checks this run's identity. The App private key stays with the broker.
+    - name: Get the tokens from the broker
+      id: tokens
+      if: steps.repeat.outputs.skip != 'true'
+      shell: bash
+      env:
+        BROKER_ORIGIN: ${{ inputs.broker-origin }}
+        DELIVERY_ID: ${{ inputs.delivery-id }}
+        READ_TOKEN: ${{ inputs.read-token }}
+        PUBLISH_TOKEN: ${{ inputs.publish-token }}
+      run: bash "${{ github.action_path }}/scripts/get-tokens.sh"
+
+    - name: Resolve the command
+      id: command
+      if: steps.repeat.outputs.skip != 'true'
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+      run: bash "${{ github.action_path }}/scripts/resolve-command.sh"
+
+    - name: Check the workspace
+      if: steps.repeat.outputs.skip != 'true'
+      shell: bash
+      env:
+        WS: ${{ inputs.workspace }}
+        WORKSPACE_DIR: ${{ inputs.workspace-dir }}
+      run: bash "${{ github.action_path }}/scripts/check-workspace.sh"
+
+    - name: Download the workspace's repos
+      if: steps.repeat.outputs.skip != 'true'
+      shell: bash
+      env:
+        WS: ${{ inputs.workspace }}
+        WORKSPACE_DIR: ${{ inputs.workspace-dir }}
+        READ_TOKEN: ${{ steps.tokens.outputs.read }}
+      run: bash "${{ github.action_path }}/scripts/clone-repos.sh"
+
+    - name: Run the agent
+      if: steps.repeat.outputs.skip != 'true'
+      shell: bash
+      env:
+        WS: ${{ inputs.workspace }}
+        INSTRUCTIONS: ${{ inputs.instructions }}
+        ISSUE: ${{ inputs.issue }}
+        COPILOT_GITHUB_TOKEN: ${{ inputs.copilot-token }}
+        MODEL: ${{ inputs.model }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "${{ github.action_path }}/scripts/run-agent.sh"
+
+    # A short summary with diagrams, for the issue comment and the PR description. It runs only when the research
+    # worked, and it never fails the job: without it, the next step posts a short fallback.
+    - name: Write the short summary
+      if: steps.repeat.outputs.skip != 'true'
+      shell: bash
+      continue-on-error: true
+      env:
+        COPILOT_GITHUB_TOKEN: ${{ inputs.copilot-token }}
+        MODEL: ${{ inputs.model }}
+      run: bash "${{ github.action_path }}/scripts/summarize.sh"
+
+    - name: Post the result
+      if: always() && steps.repeat.outputs.skip != 'true'
+      shell: bash
+      env:
+        WS: ${{ inputs.workspace }}
+        ISSUE: ${{ inputs.issue }}
+        WORKSPACE_DIR: ${{ inputs.workspace-dir }}
+        DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        PUBLISH_TOKEN: ${{ steps.tokens.outputs.publish }}
+        RUN_ID: ${{ inputs.run-id }}
+      run: bash "${{ github.action_path }}/scripts/publish.sh"
+
+    # The workflow does not know the channel. It tells the broker the run ended; the broker replies.
+    - name: Report to the broker
+      if: always() && steps.repeat.outputs.skip != 'true'
+      shell: bash
+      env:
+        BROKER_ORIGIN: ${{ inputs.broker-origin }}
+        DELIVERY_ID: ${{ inputs.delivery-id }}
+        WS: ${{ inputs.workspace }}
+        ISSUE: ${{ inputs.issue }}
+      run: bash "${{ github.action_path }}/scripts/report.sh"

@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Terraform: state and plans hold secret values; tfvars holds your own settings
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+*.tfplan
+*.tfvars
+!*.tfvars.example
+
+# Local tools
+.claude/
+.superpowers/
+/.local-artifacts/
+AGENTS.local.md
+.DS_Store
