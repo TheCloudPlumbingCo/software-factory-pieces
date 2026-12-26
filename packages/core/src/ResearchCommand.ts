@@ -35,11 +35,11 @@ export const readResearchArgs = (afterCommand: string): ResearchArgs => {
 }
 
 /**
- * Reads a comment body for `@<mentionName> /research ...`. The mention must be the whole name (not `@helix-two`),
- * in any case, anywhere in the comment.
+ * Reads a comment that starts with `@<mentionName> /research ...`, in any case. The mention must be the whole name (not
+ * `@helix-two`). It must come first, so a quoted command does not start a second run.
  */
 export const parseResearchCommand = (body: string, mentionName: string): ResearchCommand => {
-	const mention = new RegExp(`(?:^|[^\\w@/-])@${escapeRegExp(mentionName)}\\s+/research(?![\\w-])([\\s\\S]*)`, 'i')
+	const mention = new RegExp(`^\\s*@${escapeRegExp(mentionName)}\\s+/research(?![\\w-])([\\s\\S]*)`, 'i')
 	const afterCommand = mention.exec(body)?.[1]
 	return afterCommand === undefined ? { _tag: 'NotResearch' } : readResearchArgs(afterCommand)
 }

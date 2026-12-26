@@ -15,7 +15,8 @@ const pending = {
 	installationId: '7',
 	owner: 'acme',
 	repository: 'web',
-	accessToken: 'task-password',
+	workspace: 'be',
+	issueNumber: 9,
 	expiresAt: 0,
 }
 
@@ -37,9 +38,8 @@ const fakeGithub = (workspaceJson: { status: number; text: string }) => {
 
 const withRepos = (repos: unknown) => ({ status: 200, text: JSON.stringify({ project: 4, repos }) })
 const GOOD = withRepos(['acme/core', 'acme/water'])
-const inWorkspace = { ...pending, workspace: 'be' }
 
-const mint = async (kind: 'read' | 'publish', record: typeof pending & { workspace?: string }, github = fakeGithub(GOOD)) => {
+const mint = async (kind: 'read' | 'publish', record: typeof pending, github = fakeGithub(GOOD)) => {
 	const result = await makeWorkflowTokenMinter({ appId: '123', privateKey }, github.fetchImpl)(kind, record)
 	return { calls: github.calls, result }
 }
@@ -52,7 +52,7 @@ describe('workflow tokens', () => {
 
 	describe('read', () => {
 		it('limits the token to the repos in workspace.json, with contents read only', async () => {
-			const { calls, result } = await mint('read', inWorkspace)
+			const { calls, result } = await mint('read', pending)
 			expect(result).toEqual({ token: 'ghs_3' })
 			expect(calls).toHaveLength(3)
 			// 1: a small token to read workspace.json from the workspace repo only.
@@ -63,18 +63,18 @@ describe('workflow tokens', () => {
 			expect(calls[2]!.body).toEqual({ permissions: { contents: 'read' }, repositories: ['core', 'water'] })
 		})
 
-		const refusals: ReadonlyArray<[string, typeof pending & { workspace?: string }, ReturnType<typeof fakeGithub>]> = [
-			['the record has no workspace', pending, fakeGithub(GOOD)],
+		const refusals: ReadonlyArray<[string, typeof pending, ReturnType<typeof fakeGithub>]> = [
+			['the record has an empty workspace', { ...pending, workspace: '' }, fakeGithub(GOOD)],
 			['the workspace id has odd characters', { ...pending, workspace: '../x' }, fakeGithub(GOOD)],
-			['workspace.json is missing', inWorkspace, fakeGithub({ status: 404, text: 'nope' })],
-			['workspace.json is not JSON', inWorkspace, fakeGithub({ status: 200, text: '{oops' })],
-			['repos is missing', inWorkspace, fakeGithub({ status: 200, text: '{"project":4}' })],
-			['repos is empty', inWorkspace, fakeGithub(withRepos([]))],
-			['repos is not a list', inWorkspace, fakeGithub(withRepos('acme/core'))],
-			['an entry is not owner/name', inWorkspace, fakeGithub(withRepos(['core']))],
-			['an entry has a different owner', inWorkspace, fakeGithub(withRepos(['acme/core', 'evil/steal']))],
-			['a name has odd characters', inWorkspace, fakeGithub(withRepos(['acme/core?x=1']))],
-			['an entry is not a string', inWorkspace, fakeGithub(withRepos([7]))],
+			['workspace.json is missing', pending, fakeGithub({ status: 404, text: 'nope' })],
+			['workspace.json is not JSON', pending, fakeGithub({ status: 200, text: '{oops' })],
+			['repos is missing', pending, fakeGithub({ status: 200, text: '{"project":4}' })],
+			['repos is empty', pending, fakeGithub(withRepos([]))],
+			['repos is not a list', pending, fakeGithub(withRepos('acme/core'))],
+			['an entry is not owner/name', pending, fakeGithub(withRepos(['core']))],
+			['an entry has a different owner', pending, fakeGithub(withRepos(['acme/core', 'evil/steal']))],
+			['a name has odd characters', pending, fakeGithub(withRepos(['acme/core?x=1']))],
+			['an entry is not a string', pending, fakeGithub(withRepos([7]))],
 		]
 		it.each(refusals)('refuses, and makes no wide token, when %s', async (_name, record, github) => {
 			await expect(mint('read', record, github)).rejects.toThrow()

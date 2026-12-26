@@ -4,7 +4,7 @@
 
 | Path | Contents |
 |---|---|
-| `packages/core` | Bot logic: mention and command parsing, access check, card states. No cloud imports. |
+| `packages/core` | Bot logic: command parsing and card states. No cloud imports. |
 | `packages/github/rpi-workflow` | The GitHub Action that runs a command in a workspace repo. |
 | `infra/azure` | The broker on Azure Container Apps, with its Terraform. |
 | `.github/workflows/workspace.yml` | The reusable workflow that workspace repos call. |

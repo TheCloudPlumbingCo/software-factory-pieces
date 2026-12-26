@@ -1,5 +1,4 @@
-# One Container App runs the whole broker: the webhook, the delivery API, the runner's calls, and the in-memory timers
-# that wake a mailbox. There is no queue and no sweep. See ../README.md, "Known limits".
+# One Container App runs the whole broker: the webhook and the workflow run's calls. See ../README.md, "Known limits".
 #
 # It scales to zero. The first request after idle waits for a cold start.
 

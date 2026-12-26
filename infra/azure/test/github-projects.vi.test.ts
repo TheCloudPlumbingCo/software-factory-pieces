@@ -1,10 +1,8 @@
 import { generateKeyPairSync } from 'node:crypto'
 
-import { CardMover } from '@software-factory/core'
-import { Context, Effect, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { GithubCardMoverLive } from '../src/GithubProjects'
+import { makeCardMover, type CardMover } from '../src/GithubProjects'
 
 const { privateKey } = generateKeyPairSync('rsa', {
 	modulusLength: 2048,
@@ -78,14 +76,8 @@ const fakeGithub = (handlers: {
 	return { calls, logs, fetchImpl, log: (message: string, error?: unknown) => void logs.push(error === undefined ? message : `${message} | ${String(error)}`) }
 }
 
-const withMover = <A>(github: ReturnType<typeof fakeGithub>, use: (mover: Context.Service.Shape<typeof CardMover>) => Effect.Effect<A>) =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const layer = GithubCardMoverLive(credentials, { fetchImpl: github.fetchImpl, log: github.log })
-			const mover = Context.get(yield* Layer.build(layer), CardMover)
-			return yield* use(mover)
-		}).pipe(Effect.scoped),
-	)
+const withMover = <A>(github: ReturnType<typeof fakeGithub>, use: (mover: CardMover) => Promise<A>) =>
+	use(makeCardMover(credentials, { fetchImpl: github.fetchImpl, log: github.log }))
 
 const target = { installationId: 7, owner: 'acme', repository: 'ws', issueNumber: 42, projectNumber: 4 }
 

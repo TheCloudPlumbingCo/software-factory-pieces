@@ -1,20 +1,11 @@
 import { createSign } from 'node:crypto'
 
-/** The GitHub App credentials the dispatcher signs in with (the same App the bot uses). */
+/** The GitHub App credentials the broker signs in with. */
 export interface AppCredentials {
 	readonly appId: string
 	/** The App's PEM private key. Literal `\n` sequences are turned into newlines, as Key Vault values often hold them. */
 	readonly privateKey: string
 	readonly apiOrigin?: string
-}
-
-/** A `repository_dispatch` to send to one repository the App is installed on. */
-export interface RepositoryDispatch {
-	readonly installationId: number
-	readonly owner: string
-	readonly repository: string
-	readonly eventType: string
-	readonly clientPayload: Readonly<Record<string, unknown>>
 }
 
 const base64url = (input: Buffer | string) => Buffer.from(input).toString('base64url')
@@ -44,7 +35,7 @@ export interface InstallationToken {
 
 /**
  * Get an installation token for the App. Without `permissions` the token has every permission the App holds on the
- * installation, as the dispatch has always used. With `permissions` the token is narrowed to those, such as
+ * installation. With `permissions` the token is narrowed to those, such as
  * `{ organization_projects: 'write' }`; GitHub answers 422 when the App does not hold one of them.
  *
  * @param fetchImpl - the HTTP function; tests pass a fake
@@ -83,31 +74,56 @@ export const installationToken = async (
 	return (await tokenResponse.json()) as InstallationToken
 }
 
+/** What the broker does in the repository a comment came from. Each method throws with GitHub's status when it fails. */
+export interface GithubRepo {
+	/** True when the user has write access or higher. */
+	readonly canWrite: (login: string) => Promise<boolean>
+	readonly react: (commentId: number, content: 'eyes' | '-1') => Promise<void>
+	readonly comment: (issueNumber: number, markdown: string) => Promise<void>
+	readonly dispatch: (eventType: string, clientPayload: Readonly<Record<string, unknown>>) => Promise<void>
+}
+
+/** The dispatch needs Contents write. A comment needs Issues write, or Pull requests write on a pull request. */
+const REPO_PERMISSIONS = { contents: 'write', issues: 'write', pull_requests: 'write' } as const
+
 /**
- * Send a `repository_dispatch` event: get an installation token for the App, then POST to the repository's
- * `/dispatches` endpoint. GitHub answers 204. Any other answer throws with the status and GitHub's message.
+ * Sign in to one repository. The token reaches only that repository and lasts at most 1 hour.
  *
  * @param fetchImpl - the HTTP function; tests pass a fake
  */
-export const dispatchRepositoryEvent = async (
+export const githubRepo = async (
 	credentials: AppCredentials,
-	dispatch: RepositoryDispatch,
+	target: { readonly installationId: number; readonly owner: string; readonly repository: string },
 	fetchImpl: typeof fetch = fetch,
-	nowMs: number = Date.now(),
-): Promise<void> => {
-	const origin = credentials.apiOrigin ?? 'https://api.github.com'
-	const { token, permissions } = await installationToken(credentials, dispatch.installationId, { fetchImpl, nowMs })
-	const response = await fetchImpl(`${origin}/repos/${dispatch.owner}/${dispatch.repository}/dispatches`, {
-		method: 'POST',
-		headers: { ...githubHeaders(token), 'content-type': 'application/json' },
-		body: JSON.stringify({ event_type: dispatch.eventType, client_payload: dispatch.clientPayload }),
+): Promise<GithubRepo> => {
+	const { token } = await installationToken(credentials, target.installationId, {
+		permissions: REPO_PERMISSIONS,
+		repositories: [target.repository],
+		fetchImpl,
 	})
-	if (response.status !== 204) {
-		const granted = Object.entries(permissions ?? {})
-			.map(([name, level]) => `${name}=${level}`)
-			.join(', ')
-		throw new Error(
-			`GitHub repository dispatch failed: ${response.status} ${await response.text()} | App permissions on this repo: ${granted || 'none listed'}`,
-		)
+	const base = `${credentials.apiOrigin ?? 'https://api.github.com'}/repos/${target.owner}/${target.repository}`
+	const fail = async (path: string, response: Response) =>
+		new Error(`GitHub answered ${response.status} for ${path}: ${(await response.text()).slice(0, 300)}`)
+	const post = async (path: string, body: unknown) => {
+		const response = await fetchImpl(`${base}${path}`, {
+			method: 'POST',
+			headers: { ...githubHeaders(token), 'content-type': 'application/json' },
+			body: JSON.stringify(body),
+		})
+		if (!response.ok) throw await fail(path, response)
+	}
+	return {
+		canWrite: async (login) => {
+			const path = `/collaborators/${encodeURIComponent(login)}/permission`
+			const response = await fetchImpl(`${base}${path}`, { headers: githubHeaders(token) })
+			if (response.status === 404) return false
+			if (!response.ok) throw await fail(path, response)
+			// GitHub reports the maintain role as `write` here, and triage as `read`.
+			const { permission } = (await response.json()) as { readonly permission?: string }
+			return permission === 'admin' || permission === 'write'
+		},
+		react: (commentId, content) => post(`/issues/comments/${commentId}/reactions`, { content }),
+		comment: (issueNumber, markdown) => post(`/issues/${issueNumber}/comments`, { body: markdown }),
+		dispatch: (eventType, clientPayload) => post('/dispatches', { event_type: eventType, client_payload: clientPayload }),
 	}
 }

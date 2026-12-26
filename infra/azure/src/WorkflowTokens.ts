@@ -1,4 +1,6 @@
-import { githubHeaders, installationToken, type AppCredentials } from './GithubDispatch'
+import { workspaceId } from '@software-factory/core'
+
+import { githubHeaders, installationToken, type AppCredentials } from './GithubApp'
 import type { PendingResearch } from './PendingResearch'
 
 /** The two tokens a research workflow may ask the broker for. The App private key never leaves the broker. */
@@ -13,7 +15,6 @@ const GRANTS = {
 	publish: { permissions: { pull_requests: 'write', issues: 'write' } },
 } as const
 
-const WORKSPACE_ID = /^[a-z0-9][a-z0-9-]*$/
 const GITHUB_NAME = /^[A-Za-z0-9._-]+$/
 
 /**
@@ -50,7 +51,7 @@ export const makeWorkflowTokenMinter = (credentials: AppCredentials, fetchImpl: 
 	/** Read `workspace.json` with a token that reaches only the workspace repository. */
 	const repositoryNames = async (pending: PendingResearch): Promise<ReadonlyArray<string>> => {
 		const { workspace } = pending
-		if (workspace === undefined || !WORKSPACE_ID.test(workspace)) throw new Error('the run has no valid workspace')
+		if (!workspaceId.test(workspace)) throw new Error('the run has no valid workspace')
 		const { token } = await installationToken(credentials, installation(pending), {
 			permissions: GRANTS.read.permissions,
 			repositories: [pending.repository],

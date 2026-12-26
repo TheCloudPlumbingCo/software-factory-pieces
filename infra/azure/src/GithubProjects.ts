@@ -1,7 +1,4 @@
-import { CardMover } from '@software-factory/core'
-import { Effect, Layer } from 'effect'
-
-import { githubHeaders, installationToken, type AppCredentials } from './GithubDispatch'
+import { githubHeaders, installationToken, type AppCredentials } from './GithubApp'
 
 /** Where a failure goes. It holds a message and an error, never a token. */
 export type CardLog = (message: string, error?: unknown) => void
@@ -128,54 +125,65 @@ const parseProjectNumber = (text: string): number | undefined => {
 	}
 }
 
+/** The issue whose card moves. */
+export interface CardTarget {
+	readonly installationId: number
+	readonly owner: string
+	readonly repository: string
+	readonly issueNumber: number
+}
+
+/** The project board. Neither method throws: a card that does not move must never fail a run. */
+export interface CardMover {
+	/** The board number in `workspaces/<workspace>/workspace.json`, or `undefined` when there is none. */
+	readonly projectNumber: (input: Omit<CardTarget, 'issueNumber'> & { readonly workspace: string }) => Promise<number | undefined>
+	/** Put the issue's card in `column`. A card already there or to its right stays. A card that is not on the board is added first. */
+	readonly moveCard: (input: CardTarget & { readonly projectNumber: number; readonly column: string }) => Promise<void>
+}
+
 /**
- * The `CardMover` over the GitHub GraphQL API, signed in as the App. Both calls ask for a token with only the
- * permissions they need, and neither fails: a problem is logged and the card stays. It caches nothing.
+ * The `CardMover` over the GitHub GraphQL API, signed in as the App. Each call asks for a token with only the
+ * permissions it needs. A problem is logged and the card stays.
  *
  * The App needs these permissions: Contents read, Issues read, and the organisation permission Projects write.
  *
  * @param fetchImpl - the HTTP function; tests pass a fake
  */
-export const GithubCardMoverLive = (
+export const makeCardMover = (
 	credentials: AppCredentials,
 	options: { readonly fetchImpl?: typeof fetch; readonly log?: CardLog } = {},
-): Layer.Layer<CardMover> => {
+): CardMover => {
 	const fetchImpl = options.fetchImpl ?? fetch
 	const log = options.log ?? defaultLog
 	const origin = credentials.apiOrigin ?? 'https://api.github.com'
-	return Layer.succeed(
-		CardMover,
-		CardMover.of({
-			projectNumber: (input) =>
-				Effect.promise(async () => {
-					try {
-						const { token } = await installationToken(credentials, input.installationId, { permissions: READ_PERMISSIONS, fetchImpl })
-						const path = `workspaces/${encodeURIComponent(input.workspace)}/workspace.json`
-						const response = await fetchImpl(`${origin}/repos/${input.owner}/${input.repository}/contents/${path}`, {
-							headers: { ...githubHeaders(token), accept: 'application/vnd.github.raw+json' },
-						})
-						if (!response.ok) {
-							log(`no board: workspace.json answered ${response.status} for ${input.owner}/${input.repository}/${input.workspace}`)
-							return undefined
-						}
-						const number = parseProjectNumber(await response.text())
-						if (number === undefined) log(`no board: workspace.json has no project number for ${input.workspace}`)
-						return number
-					} catch (error) {
-						log('no board: could not read workspace.json', error)
-						return undefined
-					}
-				}),
-			moveCard: (input) =>
-				Effect.promise(async () => {
-					try {
-						const { token } = await installationToken(credentials, input.installationId, { permissions: MOVE_PERMISSIONS, fetchImpl })
-						const outcome = await move(makeGraphql(origin, fetchImpl, token), input)
-						log(`card for ${input.owner}/${input.repository}#${input.issueNumber}: ${outcome} (target '${input.column}')`)
-					} catch (error) {
-						log(`could not move the card for ${input.owner}/${input.repository}#${input.issueNumber}`, error)
-					}
-				}),
-		}),
-	)
+	return {
+		projectNumber: async (input) => {
+			try {
+				const { token } = await installationToken(credentials, input.installationId, { permissions: READ_PERMISSIONS, fetchImpl })
+				const path = `workspaces/${encodeURIComponent(input.workspace)}/workspace.json`
+				const response = await fetchImpl(`${origin}/repos/${input.owner}/${input.repository}/contents/${path}`, {
+					headers: { ...githubHeaders(token), accept: 'application/vnd.github.raw+json' },
+				})
+				if (!response.ok) {
+					log(`no board: workspace.json answered ${response.status} for ${input.owner}/${input.repository}/${input.workspace}`)
+					return undefined
+				}
+				const number = parseProjectNumber(await response.text())
+				if (number === undefined) log(`no board: workspace.json has no project number for ${input.workspace}`)
+				return number
+			} catch (error) {
+				log('no board: could not read workspace.json', error)
+				return undefined
+			}
+		},
+		moveCard: async (input) => {
+			try {
+				const { token } = await installationToken(credentials, input.installationId, { permissions: MOVE_PERMISSIONS, fetchImpl })
+				const outcome = await move(makeGraphql(origin, fetchImpl, token), input)
+				log(`card for ${input.owner}/${input.repository}#${input.issueNumber}: ${outcome} (target '${input.column}')`)
+			} catch (error) {
+				log(`could not move the card for ${input.owner}/${input.repository}#${input.issueNumber}`, error)
+			}
+		},
+	}
 }

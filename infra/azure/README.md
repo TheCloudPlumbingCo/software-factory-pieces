@@ -1,39 +1,42 @@
 # azure/
 
-**Role:** the control layer on Azure. One Container App receives GitHub webhooks, saves them to a Cosmos DB mailbox, waits a short time in memory, and starts the work. It uses the `effect-channels` SDK as its delivery engine.
-
-**Status:** the code passes its tests against fakes (`bun run test`, `bun run typecheck`). The container image builds and its health check answers. The Terraform passes `terraform validate`. Nothing has been planned, applied or run against real Azure services. The Cosmos batch calls are untested against a real account.
+**Role:** the broker. One Container App receives GitHub webhooks, starts a workflow run in the workspace repo, and gives that run short-lived GitHub tokens.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-    GH["GitHub webhook"] --> A["Container App<br/>HTTP server"]
-    A --> C[("Cosmos DB<br/>one mailbox per discussion")]
-    A -->|"timer in memory (3 s debounce)"| A
-    A -->|"repository_dispatch"| W["Workspace workflow"]
-    W -->|"complete or fail, with an OIDC token"| A
-    A -->|"reply on the channel"| GH
+    GH["GitHub comment"] -->|webhook| A["Broker<br/>Container App"]
+    A --> C[("Cosmos DB<br/>one record per run")]
+    A -->|repository_dispatch| W["Workflow run"]
+    W -->|"token, complete or fail, with an OIDC token"| A
+    A -->|"reaction, failure comment"| GH
 ```
 
-1. The webhook arrives at `POST /integrations/github/webhook`. The SDK's routes verify it. The event is saved to Cosmos, one item per mailbox plus dedup markers.
-2. The save starts a timer in the app's memory (`InMemoryNudger`). The timer waits for the debounce (3 seconds).
-3. When the timer fires, `processNudge` runs the SDK's mailbox engine for that mailbox. For `/research` it starts the customer's GitHub Actions workflow. Other prompts go to the echo agent.
-4. The workflow reports `complete` or `fail` to `/research-session/{id}/...` with a GitHub OIDC token. The broker replies on the channel.
+1. A comment starts with `@bot /research --ws <workspace>`. GitHub sends it to `POST /integrations/github/webhook`.
+2. The broker checks the signature and that the author has write access.
+3. It saves one record for the run, reacts with "eyes", sends the `repository_dispatch`, and moves the board card.
+4. The run asks for its tokens. It proves itself with a GitHub OIDC token on every call.
+5. The run posts its own findings. It then reports `complete`, and the broker deletes the record. On `fail`, the broker also posts the message on the issue.
 
-There is no queue, no sweep and no scheduled job. A nudge is a timer in memory.
-
-The server (`src/server.ts`, started by `src/main.ts`) serves:
+The work of steps 2 and 3 happens inside the webhook request. There is no queue and no timer.
 
 | Route | Use |
 | --- | --- |
-| `POST /integrations/github/webhook` | The GitHub webhook |
-| `GET`, `POST`, `PUT`, `DELETE /deliveries/...` | The delivery API |
-| `GET`, `PUT`, `POST /research-session/{id}/{action}` | The runner's calls, with a GitHub OIDC token |
-| `GET /skills` | The skills list the runner installs |
+| `POST /integrations/github/webhook` | The GitHub webhook. Only new issue and pull request comments count. |
+| `POST /research-session/{id}/token/{read,publish}` | A short-lived GitHub token for the run |
+| `POST /research-session/{id}/{complete,fail}` | The end of the run |
 | `GET /healthz` | Health check for the platform |
 
-The mailbox logic is `MailboxState`, `MailboxTransitions`, `MailboxStore`, `Handlers` and `InProcessAgent`. The Azure-specific files are `CosmosMailboxTable`, `CosmosContainer`, `InMemoryNudger`, `HttpAdapter`, `server`, `main`, `Config` and `Production`.
+| File | Contents |
+| --- | --- |
+| `main.ts` | Settings and wiring |
+| `server.ts`, `HttpAdapter.ts` | HTTP |
+| `Webhook.ts` | From a comment to a dispatch |
+| `OidcProxy.ts` | The run's calls |
+| `WorkflowTokens.ts` | The narrow tokens, from `workspace.json` |
+| `PendingResearch.ts` | The run records in Cosmos DB |
+| `GithubApp.ts`, `GithubProjects.ts` | GitHub API calls |
 
 ## Configuration
 
@@ -44,7 +47,9 @@ The Container App gets these settings from Terraform:
 - `OIDC_ALLOWED_WORKFLOW_REF`: the exact `job_workflow_ref` values that may report. Today: `TheCloudPlumbingCo/software-factory-pieces/.github/workflows/workspace.yml@refs/heads/main`.
 - `AZURE_CLIENT_ID`: the app's managed identity. The app signs in to Cosmos with it. No key is stored.
 - `PORT` (8080).
-- The five GitHub settings, as Key Vault references: `GITHUB_WEBHOOK_SECRET`, `GITHUB_BOT_MENTION_NAME`, `GITHUB_BOT_USER_ID`, `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`.
+- The GitHub settings, as Key Vault references: `GITHUB_WEBHOOK_SECRET`, `GITHUB_BOT_MENTION_NAME`, `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`. Terraform also passes `GITHUB_BOT_USER_ID`. The broker does not read it now.
+
+`GITHUB_BOT_MENTION_NAME` must equal the name people write after `@`. With another name, the broker ignores every comment.
 
 Terraform does not create the secrets. Create them in the Key Vault with the names `GITHUB-WEBHOOK-SECRET`, `GITHUB-BOT-MENTION-NAME`, `GITHUB-BOT-USER-ID`, `GITHUB-APP-ID`, `GITHUB-PRIVATE-KEY` (dashes, not underscores).
 
@@ -52,7 +57,7 @@ Terraform does not create the secrets. Create them in the Key Vault with the nam
 
 The broker moves the card on the workspace's project board. The workflow does not. After GitHub accepts a dispatch for a workspace, the broker looks up the next column in `packages/core/src/CardStates.ts` (today: `research` and `HandedOff` give `Research`). It reads the project number from `workspaces/<id>/workspace.json` in the workspace repo.
 
-The move runs in the background. A problem is logged and never fails the delivery. If the app stops at that moment, the card does not move.
+A problem with the move is logged and never fails the run.
 
 The GitHub App must hold these permissions for the move: **Contents: read**, **Issues: read**, and the organisation permission **Projects: write**. The broker asks for a token with only the ones each call needs. If the App lacks one, GitHub refuses the token and the log says `could not move the card` or `could not read workspace.json`.
 
@@ -76,20 +81,14 @@ The script needs `docker`, `terraform`, and a logged-in `az`. It also needs `doc
 4. Run `npm run deploy:broker:plan`, read the plan, then run `npm run deploy:broker`.
 5. Note the outputs: `webhook_url`, `broker_public_origin`, `key_vault_name`, `container_app_name`.
 6. In the GitHub App's settings, set the webhook URL to `webhook_url` and the secret to the value of `GITHUB-WEBHOOK-SECRET`. An App has one webhook URL, so one deployment receives its events at a time.
-7. Mention the bot on an issue. Expect an acknowledgement, then an echo reply about 5 seconds later.
+7. Comment `@<bot> /research --ws <workspace>` on an issue in a workspace repo. Expect an "eyes" reaction, then a workflow run.
 
 Variables: `location` (default `southeastasia`), `stage` (default `dev`), `image`, `max_replicas` (default 2), `budget_alert_emails` (no budget is created while empty), `monthly_budget_usd`, `broker_public_origin`.
 
-The steps above come from the tools' documentation. None has been run against real Azure.
-
 ## Known limits
 
-- **A stopped app loses its timers.** The wait for a comment is a timer in memory. If the app restarts, crashes, scales to zero or is replaced during that wait, the timer is lost. The comment stays in Cosmos, but nothing wakes it. The user gets no reply and no error. They must comment again. Nothing recovers it, because there is no sweep.
-- **A dead worker means a lost comment.** If a worker dies while it handles a mailbox, the lease runs out and nobody takes the work over. This is accepted for now.
-- **No hand-off timeout.** The 10-minute limit for the runner's answer is also a timer in memory. If the app stops, it never fires. A run that dies, or never reports, leaves the discussion silent.
-- **No retry.** A failed pass is logged and not retried. A mailbox that is due but finds no work is logged and left alone.
-- **Cold start.** The app scales to zero. The first request after idle waits while the app starts. GitHub allows about 10 seconds for a webhook. The start time has not been measured.
-- **Double hand-off.** A crash after the workflow starts and before the broker saves "handed off" can start the workflow twice. The dispatch carries a `runId` (the delivery id). The Action ends its issue comment with `<!-- slopfactory-run:RUN_ID -->` and skips a run if a bot comment with that marker exists. This does not cover two runs that overlap before the first comment: the workflow's concurrency group makes the second wait, so it sees the marker. It also skips a repeat of a run that failed. A new comment from the user has a new id and always runs.
-- The Cosmos table is untested against a real account: the transactional batch with `ifMatch`, the cross-partition `due` query and the per-item `ttl` follow the SDK's types and documentation.
-- Dedup markers are stored under the mailbox's partition key, so dedup is per mailbox, not global. That holds while one provider event always maps to one mailbox.
-- Each replica reads its own clock for lease and `readyAt` times. A clock difference changes only when a lease counts as expired. It does not break the version check. Azure hosts sync their clocks, and `max_replicas` is 2.
+- **No automatic retry.** If the broker stops or GitHub fails during a request, no run starts. Comment again, or send the delivery again from the GitHub App's settings (Advanced, Recent Deliveries).
+- **A run that never starts is silent.** A run that fails reports it. If GitHub never starts the run, nobody tells the user.
+- **One hour for a run.** The record lives for 1 hour (`PENDING_TTL_SECONDS`). A longer run cannot report.
+- **Cold start.** The app scales to zero. The first request after idle waits while the app starts. GitHub can mark that delivery as timed out, but the broker still finishes the request.
+- **Access check on one repo.** The broker checks the author's access to the workspace repo, not to each repo in `workspace.json`.

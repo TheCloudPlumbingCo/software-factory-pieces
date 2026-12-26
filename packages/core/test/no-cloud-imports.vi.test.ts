@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { describe, expect, it } from '@effect/vitest'
+import { describe, expect, it } from 'vitest'
 
 const srcDir = join(import.meta.dirname, '..', 'src')
 
@@ -12,7 +12,7 @@ const forbiddenPrefixes = [
 	'@aws-sdk/',
 	'@aws/',
 	'aws-lambda',
-	'@humanlayer/channels-alchemy-cloudflare',
+	'@azure/',
 ]
 
 /** Module specifiers named by `import ... from '...'`, `export ... from '...'`, `import('...')` and bare `import '...'`. */

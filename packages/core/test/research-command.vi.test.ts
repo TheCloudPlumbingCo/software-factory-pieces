@@ -1,6 +1,6 @@
-import { describe, it } from '@effect/vitest'
+import { describe, it } from 'vitest'
 
-import { parseResearchCommand } from '../src/channels/ResearchCommand'
+import { parseResearchCommand } from '../src/ResearchCommand'
 
 describe('parseResearchCommand', () => {
 	it('reads the workspace from --ws', ({ expect }) => {
@@ -27,8 +27,8 @@ describe('parseResearchCommand', () => {
 		})
 	})
 
-	it('ignores case of the mention and the command, and text before the mention', ({ expect }) => {
-		expect(parseResearchCommand('thanks!\n@Helix /RESEARCH --ws be', 'helix')).toEqual({
+	it('ignores case of the mention and the command, and space before the mention', ({ expect }) => {
+		expect(parseResearchCommand('\n @Helix /RESEARCH --ws be', 'helix')).toEqual({
 			_tag: 'Research',
 			workspace: 'be',
 			notes: '',
@@ -54,6 +54,8 @@ describe('parseResearchCommand', () => {
 		'@helix hello',
 		'@helix /plan --ws be',
 		'/research --ws be',
+		'thanks!\n@helix /research --ws be',
+		'> @helix /research --ws be',
 		'@someone-else /research --ws be',
 		'@helix-two /research --ws be',
 		'',

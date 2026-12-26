@@ -2,13 +2,12 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { GITHUB_OIDC_ISSUER, makeOidcVerifier, oidcProxy, parseList } from '../src/OidcProxy'
-import { makeCosmosPendingResearch, makeMemoryPendingResearch, type PendingResearchStore } from '../src/PendingResearch'
-import { defaultSkills } from '../src/Skills'
+import { makeCosmosPendingResearch, makeMemoryPendingResearch, PENDING_TTL_SECONDS, type PendingResearchStore } from '../src/PendingResearch'
 import { makeFakeCosmos } from './support/fake-cosmos'
 
 const AUDIENCE = 'https://broker.example'
 const WORKFLOW = 'acme/web/.github/workflows/research-broker.yml@refs/heads/main'
-const DELIVERY = 'delivery:v1:abc:def'
+const DELIVERY = 'comment-55'
 const NOW = 1_800_000_000_000
 
 let privateKey: CryptoKey
@@ -36,32 +35,24 @@ const token = (options: TokenOptions = {}) =>
 		.setExpirationTime(options.expiresIn ?? '5m')
 		.sign(privateKey)
 
-const pendingRecord = { deliveryId: DELIVERY, repositoryId: '8', installationId: '7', owner: 'acme', repository: 'web', accessToken: 'task-password' }
+const pendingRecord = { deliveryId: DELIVERY, repositoryId: '8', installationId: '7', owner: 'acme', repository: 'web', workspace: 'be', issueNumber: 9 }
 
-/** A fake router standing for the delivery API: it accepts only the task password and echoes what it was sent. */
-const makeRouter = (status = 200) => {
-	const seen: Array<{ url: string; method: string; body: string; authorization: string | null }> = []
-	const forward = async (request: Request) => {
-		const body = await request.text()
-		seen.push({ url: request.url, method: request.method, body, authorization: request.headers.get('authorization') })
-		if (request.headers.get('authorization') !== 'Bearer task-password') return new Response('bad password', { status: 401 })
-		return new Response(JSON.stringify({ ok: true, echoed: body }), { status, headers: { 'content-type': 'application/json' } })
-	}
-	return { seen, forward }
-}
-
-const setup = async (store: PendingResearchStore = makeMemoryPendingResearch(), routerStatus = 200) => {
-	await store.save({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
+const setup = async (store: PendingResearchStore = makeMemoryPendingResearch(), commentFails = false) => {
+	await store.create({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
 	const warnings: Array<string> = []
-	const router = makeRouter(routerStatus)
+	const comments: Array<{ issue: number; markdown: string }> = []
 	const proxy = oidcProxy({
 		verify,
 		store,
-		forward: router.forward,
+		comment: async (pending, markdown) => {
+			if (commentFails) throw new Error('GitHub answered 500')
+			comments.push({ issue: pending.issueNumber, markdown })
+		},
+		mintToken: async () => ({ token: 'ghs_minted' }),
 		allowedWorkflowRefs: parseList(`other/repo/x.yml@refs/heads/main, ${WORKFLOW}`),
 		warn: (reason) => void warnings.push(reason),
 	})
-	return { store, warnings, router, proxy }
+	return { store, warnings, comments, proxy }
 }
 
 const call = (action: string, jwt: string | undefined, options: { id?: string; method?: string; body?: string } = {}) =>
@@ -84,68 +75,35 @@ describe.each([
 	['in-memory store', () => makeMemoryPendingResearch()],
 	['cosmos store', () => makeCosmosPendingResearch(makeFakeCosmos())],
 ])('oidcProxy over the %s', (_name, makeStore) => {
-	it('forwards a good token to the delivery API with the password and returns its answer', async () => {
-		const { proxy, router } = await setup(makeStore())
-		const response = await proxy(call('activity', await token(), { method: 'PUT', body: '{"activity":1}' }))
-		expect(response.status).toBe(200)
-		expect(await response.json()).toEqual({ ok: true, echoed: '{"activity":1}' })
-		expect(router.seen).toEqual([
-			{
-				url: `https://broker.example/deliveries/${encodeURIComponent(DELIVERY)}/activity`,
-				method: 'PUT',
-				body: '{"activity":1}',
-				authorization: 'Bearer task-password',
-			},
-		])
-	})
-
-	it('serves several calls from one record, then deletes it after a successful complete', async () => {
+	it('complete ends the run and posts nothing: the workflow already posted its findings', async () => {
 		const store = makeStore()
-		const { proxy, router } = await setup(store)
-		expect((await proxy(call('activity', await token(), { method: 'PUT' }))).status).toBe(200)
-		expect((await proxy(call('skills', await token(), { method: 'GET' }))).status).toBe(200)
-		expect((await proxy(call('activity', await token(), { method: 'PUT' }))).status).toBe(200)
-		expect(await stored(store)).toBeDefined()
-		expect((await proxy(complete(await token()))).status).toBe(200)
+		const { proxy, comments } = await setup(store)
+		expect((await proxy(complete(await token()))).status).toBe(204)
+		expect(comments).toEqual([])
 		expect(await stored(store)).toBeUndefined()
-		expect(router.seen).toHaveLength(3)
 		await expectRefused(await proxy(complete(await token())))
 	})
 
-	it('deletes the record after a successful fail', async () => {
+	it('fail posts the message on the issue and ends the run', async () => {
 		const store = makeStore()
-		const { proxy } = await setup(store)
-		expect((await proxy(call('fail', await token()))).status).toBe(200)
+		const { proxy, comments } = await setup(store)
+		expect((await proxy(call('fail', await token(), { body: '{"markdown":"Research failed."}' }))).status).toBe(204)
+		expect(comments).toEqual([{ issue: 9, markdown: 'Research failed.' }])
 		expect(await stored(store)).toBeUndefined()
 	})
 
-	it('keeps the record when the delivery API refuses the complete', async () => {
+	it.each(['not json', '{}', '{"markdown":3}', 'null'])('fail still reports when its body is %s', async (body) => {
+		const { proxy, comments } = await setup(makeStore())
+		expect((await proxy(call('fail', await token(), { body }))).status).toBe(204)
+		expect(comments).toEqual([{ issue: 9, markdown: 'The research run failed.' }])
+	})
+
+	it('keeps the record when the failure comment cannot be posted', async () => {
 		const store = makeStore()
-		const { proxy } = await setup(store, 409)
-		expect((await proxy(complete(await token()))).status).toBe(409)
+		const { proxy, warnings } = await setup(store, true)
+		expect((await proxy(call('fail', await token()))).status).toBe(502)
 		expect(await stored(store)).toBeDefined()
-	})
-
-	it('serves the skills list without calling the delivery API', async () => {
-		const { proxy, router } = await setup(makeStore())
-		const response = await proxy(call('skills', await token(), { method: 'GET' }))
-		expect(response.status).toBe(200)
-		expect(await response.json()).toEqual(defaultSkills)
-		expect(router.seen).toEqual([])
-	})
-
-	it('never puts the password in a response body or header', async () => {
-		const { proxy } = await setup(makeStore())
-		const responses = [
-			await proxy(call('activity', await token(), { method: 'PUT' })),
-			await proxy(call('skills', await token(), { method: 'GET' })),
-			await proxy(complete(await token())),
-		]
-		const refused = [await proxy(complete(await token({ claims: { repository_id: '9' } }))), await proxy(complete(undefined))]
-		for (const response of [...responses, ...refused]) {
-			expect(await response.text()).not.toContain('task-password')
-			expect(JSON.stringify([...response.headers])).not.toContain('task-password')
-		}
+		expect(warnings.join()).toContain('500')
 	})
 
 	it.each([
@@ -161,26 +119,24 @@ describe.each([
 		['not a jwt', async () => 'not-a-jwt'],
 	])('refuses %s with 401 and keeps the record', async (_label, make) => {
 		const store = makeStore()
-		const { proxy, router } = await setup(store)
+		const { proxy, comments } = await setup(store)
 		await expectRefused(await proxy(complete(await make())))
-		expect(router.seen).toEqual([])
+		expect(comments).toEqual([])
 		expect(await stored(store)).toBeDefined()
-		expect((await proxy(complete(await token()))).status).toBe(200)
+		expect((await proxy(complete(await token()))).status).toBe(204)
 	})
 
 	it('refuses an unknown delivery id', async () => {
-		const { proxy, router } = await setup(makeStore())
-		await expectRefused(await proxy(complete(await token(), 'delivery:v1:nope')))
-		expect(router.seen).toEqual([])
+		const { proxy, comments } = await setup(makeStore())
+		await expectRefused(await proxy(complete(await token(), 'comment-0')))
+		expect(comments).toEqual([])
 	})
 
-	it('refuses an expired record and keeps it out of the router', async () => {
+	it('refuses an expired record', async () => {
 		const store = makeStore()
-		await store.save({ ...pendingRecord, expiresAt: Date.now() - 1 })
-		const router = makeRouter()
-		const proxy = oidcProxy({ verify, store, forward: router.forward, allowedWorkflowRefs: [WORKFLOW] })
+		await store.create({ ...pendingRecord, expiresAt: Date.now() - 1 })
+		const { proxy } = await setup(store)
 		await expectRefused(await proxy(complete(await token())))
-		expect(router.seen).toEqual([])
 	})
 })
 
@@ -209,8 +165,8 @@ describe('oidcProxy refusals', () => {
 
 	it('refuses everything when no workflow ref is allowed', async () => {
 		const store = makeMemoryPendingResearch()
-		await store.save({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
-		const proxy = oidcProxy({ verify, store, forward: makeRouter().forward, allowedWorkflowRefs: parseList('') })
+		await store.create({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
+		const proxy = oidcProxy({ verify, store, comment: async () => {}, mintToken: async () => ({ token: 't' }), allowedWorkflowRefs: parseList('') })
 		await expectRefused(await proxy(complete(await token())))
 	})
 
@@ -233,25 +189,32 @@ describe('oidcProxy refusals', () => {
 describe('cosmos pending store', () => {
 	it('writes the item with a ttl in a fixed partition', async () => {
 		const cosmos = makeFakeCosmos()
-		await makeCosmosPendingResearch(cosmos).save({ ...pendingRecord, expiresAt: NOW })
-		expect(cosmos.items('pending-research').get(`research:${DELIVERY}`)).toMatchObject({ ttl: 900, repositoryId: '8' })
+		await makeCosmosPendingResearch(cosmos).create({ ...pendingRecord, expiresAt: NOW })
+		expect(cosmos.items('pending-research').get(`research:${DELIVERY}`)).toMatchObject({ ttl: PENDING_TTL_SECONDS, repositoryId: '8' })
 	})
 
 	it('uses an item id Cosmos accepts: no slash, backslash, question mark or hash', async () => {
 		const cosmos = makeFakeCosmos()
-		await makeCosmosPendingResearch(cosmos).save({ ...pendingRecord, expiresAt: NOW })
+		await makeCosmosPendingResearch(cosmos).create({ ...pendingRecord, expiresAt: NOW })
 		for (const id of cosmos.items('pending-research').keys()) expect(id).not.toMatch(/[/\\?#]/)
 	})
 
-	it('keeps the workspace through save and peek', async () => {
+	it('refuses a second record with the same id', async () => {
 		const store = makeCosmosPendingResearch(makeFakeCosmos())
-		await store.save({ ...pendingRecord, workspace: 'be', expiresAt: Date.now() + 60_000 })
-		expect((await store.peek(DELIVERY, Date.now()))?.workspace).toBe('be')
+		const record = { ...pendingRecord, expiresAt: Date.now() + 60_000 }
+		expect([await store.create(record), await store.create(record)]).toEqual([true, false])
+	})
+
+	it('keeps the whole record through create and peek', async () => {
+		const store = makeCosmosPendingResearch(makeFakeCosmos())
+		const record = { ...pendingRecord, expiresAt: Date.now() + 60_000 }
+		await store.create(record)
+		expect(await store.peek(DELIVERY, Date.now())).toEqual(record)
 	})
 
 	it('lets only one of two racing takes win', async () => {
 		const store = makeCosmosPendingResearch(makeFakeCosmos())
-		await store.save({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
+		await store.create({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
 		expect((await Promise.all([store.take(DELIVERY), store.take(DELIVERY)])).sort()).toEqual([false, true])
 	})
 })
@@ -259,12 +222,12 @@ describe('cosmos pending store', () => {
 describe('oidcProxy workflow tokens', () => {
 	const setupMinting = async (mint?: (kind: string, pending: unknown) => Promise<{ token: string }>) => {
 		const store = makeMemoryPendingResearch()
-		await store.save({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
+		await store.create({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
 		const asked: Array<{ kind: string; pending: unknown }> = []
 		const proxy = oidcProxy({
 			verify,
 			store,
-			forward: makeRouter().forward,
+			comment: async () => {},
 			allowedWorkflowRefs: [WORKFLOW],
 			mintToken: async (kind, pending) => {
 				asked.push({ kind, pending })
@@ -304,27 +267,25 @@ describe('oidcProxy workflow tokens', () => {
 
 	it('refuses an unknown delivery id', async () => {
 		const { proxy, asked } = await setupMinting()
-		await expectRefused(await proxy(call('token/read', await token(), { id: 'delivery:v1:nope' })))
+		await expectRefused(await proxy(call('token/read', await token(), { id: 'comment-0' })))
 		expect(asked).toEqual([])
 	})
 
-	it('answers 404 for an unknown kind, a GET, or when no minter is set', async () => {
+	it('answers 404 for an unknown kind or a GET', async () => {
 		const { proxy } = await setupMinting()
 		const jwt = await token()
 		expect((await proxy(call('token/admin', jwt))).status).toBe(404)
 		expect((await proxy(call('token/read', jwt, { method: 'GET' }))).status).toBe(404)
-		const { proxy: plain } = await setup()
-		expect((await plain(call('token/read', jwt))).status).toBe(404)
 	})
 
 	it('answers 502 without GitHub text when the minter fails, and logs a reason without a token', async () => {
 		const store = makeMemoryPendingResearch()
-		await store.save({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
+		await store.create({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
 		const warnings: Array<string> = []
 		const proxy = oidcProxy({
 			verify,
 			store,
-			forward: makeRouter().forward,
+			comment: async () => {},
 			allowedWorkflowRefs: [WORKFLOW],
 			mintToken: async () => {
 				throw new Error('GitHub installation token request failed: 422 permissions not granted')

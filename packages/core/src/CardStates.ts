@@ -2,7 +2,6 @@
  * The board card states, owned by the broker. The workflow never names a column: it reports only that a run ended.
  * The broker looks up what to do in `nextColumn`. To add a phase or an event rule, change the table below and nothing else.
  */
-import { Context, type Effect } from 'effect'
 
 /** The Status columns of a workspace board, left to right. A card never moves to a column on its left. */
 export const CARD_COLUMNS = ['Todo', 'Research', 'Design', 'Outline', 'Implementation', 'In review', 'Done'] as const
@@ -34,31 +33,3 @@ export const isBackwards = (current: string, target: string): boolean => {
 	const to = columnRank(target)
 	return from !== -1 && to !== -1 && from >= to
 }
-
-/** What the mover needs to find a card. */
-export interface CardTarget {
-	readonly installationId: number
-	readonly owner: string
-	readonly repository: string
-	readonly issueNumber: number
-}
-
-/**
- * The project board, as the broker's logic needs it. Neither method fails: an implementation logs its own failures,
- * because a card that does not move must never fail a delivery.
- *
- * - `projectNumber`: the board number in `workspaces/<workspace>/workspace.json`, or `undefined` when there is none.
- * - `moveCard`: put the issue's card in `column`. A card already at `column` or to its right stays. A card that is not on the board is added first.
- */
-export class CardMover extends Context.Service<
-	CardMover,
-	{
-		readonly projectNumber: (input: {
-			readonly installationId: number
-			readonly owner: string
-			readonly repository: string
-			readonly workspace: string
-		}) => Effect.Effect<number | undefined>
-		readonly moveCard: (input: CardTarget & { readonly projectNumber: number; readonly column: string }) => Effect.Effect<void>
-	}
->()('slop-code-factory/CardMover') {}

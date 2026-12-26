@@ -1,6 +1,5 @@
-# Layout (see src/CosmosMailboxTable.ts): partition key `pk`, one item
-# per mailbox, dedup items carrying a `ttl` (seconds). Cosmos indexes every property, so the `due` / `dueAt` pair
-# is stored too (the Cosmos table keeps it, though nothing sweeps on it now).
+# Run records (see src/PendingResearch.ts): partition key `pk`, one item per run, each with its own `ttl` (seconds).
+# The container keeps its first name, `mailbox`: a new name would make Terraform replace it.
 resource "azurerm_cosmosdb_account" "main" {
   name                = "cosmos-${local.compact}"
   location            = azurerm_resource_group.main.location

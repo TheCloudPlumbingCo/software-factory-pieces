@@ -1,10 +1,8 @@
 /**
- * The broker's HTTP server for one Container App. It maps the routes the Functions app served onto the handlers:
+ * The broker's HTTP server:
  *
  * - `POST /integrations/github/webhook`: the GitHub webhook
- * - `GET|POST|PUT|DELETE /deliveries/...`: the delivery API
- * - `GET|PUT|POST /research-session/{id}/{action}`: the runner's calls, with a GitHub OIDC token
- * - `GET /skills`: the skills list the runner installs
+ * - `POST /research-session/{id}/...`: the workflow run's calls, with a GitHub OIDC token
  * - `GET /healthz`: answers 200 for the platform's probes
  *
  * `main.ts` starts it. This file only builds it, so tests can run it on a free port.
@@ -12,17 +10,14 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 
 import { type HttpRequestLike, toHttpResult, toWebRequest } from './HttpAdapter'
-import { skillsResponse } from './Skills'
 
 /** GitHub sends webhook bodies up to 25 MB. A larger body gets 413. */
 export const MAX_BODY_BYTES = 25 * 1024 * 1024
 
 /** What the server needs: each is a function from a web `Request` to a `Response`. */
 export interface ServerRoutes {
-	readonly receiver: (request: Request) => Promise<Response>
+	readonly webhook: (request: Request) => Promise<Response>
 	readonly researchSession: (request: Request) => Promise<Response>
-	/** `SKILLS_JSON`; `undefined` serves the default skills. */
-	readonly skillsJson?: string | undefined
 }
 
 class BodyTooLarge extends Error {}
@@ -60,18 +55,11 @@ const toRequestLike = (request: IncomingMessage): HttpRequestLike => {
 
 type Route = (request: Request) => Promise<Response>
 
-/** The handler for a method and path, or `undefined` for a 404. */
+/** The handler for a path, or `undefined` for a 404. The handlers check the rest of a `/research-session` path. */
 const pick = (routes: ServerRoutes, method: string, pathname: string): Route | undefined => {
-	if (pathname === '/integrations/github/webhook') return method === 'POST' ? routes.receiver : undefined
-	if (pathname === '/deliveries' || pathname.startsWith('/deliveries/')) {
-		return ['GET', 'POST', 'PUT', 'DELETE'].includes(method) ? routes.receiver : undefined
-	}
-	if (/^\/research-session\/[^/]+\/(?:[^/]+|token\/(?:read|publish))\/?$/.test(pathname)) {
-		return ['GET', 'PUT', 'POST'].includes(method) ? routes.researchSession : undefined
-	}
-	if (pathname === '/skills') {
-		return method === 'GET' ? (request) => skillsResponse(request, routes.receiver, routes.skillsJson) : undefined
-	}
+	if (method !== 'POST') return undefined
+	if (pathname === '/integrations/github/webhook') return routes.webhook
+	if (/^\/research-session\/[^/]+\/(?:[^/]+|token\/(?:read|publish))\/?$/.test(pathname)) return routes.researchSession
 	return undefined
 }
 

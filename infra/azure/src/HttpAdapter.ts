@@ -1,4 +1,4 @@
-/** The parts of an incoming HTTP request the Receiver needs; `server.ts` fills them from Node's request, tests pass a plain object. */
+/** The parts of an incoming HTTP request the handlers need; `server.ts` fills them from Node's request, tests pass a plain object. */
 export interface HttpRequestLike {
 	readonly url: string
 	readonly method: string
