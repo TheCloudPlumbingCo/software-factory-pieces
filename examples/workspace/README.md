@@ -42,7 +42,7 @@ Every workspace uses the flow in [`flows/default.yml`](../../flows/default.yml).
 
 ## Set up
 
-You need a GitHub organisation, a GitHub App, the [broker](../../infra/azure/README.md), and Anthropic [workload identity federation](https://docs.claude.com/en/manage-claude/workload-identity-federation) for your workspace repo.
+You need a GitHub organisation, a GitHub App, the [broker](../../infra/azure/README.md), and Anthropic [workload identity federation](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation) for your workspace repo.
 
 1. Copy this folder into a new private repo. The name must end with `-workspace`.
 2. Replace `workspaces/shop` with your own workspace. Use repos with the same owner as the workspace repo.
