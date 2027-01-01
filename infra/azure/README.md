@@ -44,7 +44,7 @@ The Container App gets these settings from Terraform:
 
 - `COSMOS_ENDPOINT`, `COSMOS_DATABASE`, `COSMOS_CONTAINER`
 - `BROKER_PUBLIC_ORIGIN`: the app's public address. The runner calls it back. It is also the OIDC audience.
-- `OIDC_ALLOWED_WORKFLOW_REF`: the exact `job_workflow_ref` values that may report. Today: `TheCloudPlumbingCo/software-factory-pieces/.github/workflows/workspace.yml@refs/heads/main`.
+- `OIDC_ALLOWED_WORKFLOW_REF`: the exact `job_workflow_ref` values that may report. For a client that calls the shared workflow: `TheCloudPlumbingCo/software-factory-pieces/.github/workflows/research.lock.yml@<commit>`, with the commit in the client's `factory.yml`. Separate values with commas, so an old and a new version can both run.
 - `AZURE_CLIENT_ID`: the app's managed identity. The app signs in to Cosmos with it. No key is stored.
 - `PORT` (8080).
 - The GitHub settings, as Key Vault references: `GITHUB_WEBHOOK_SECRET`, `GITHUB_BOT_MENTION_NAME`, `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`. Terraform also passes `GITHUB_BOT_USER_ID`. The broker does not read it now.

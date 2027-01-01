@@ -1,0 +1,18 @@
+# Calls the factory. This is the only workflow a workspace repo needs, for every workspace in it.
+name: factory
+on:
+  repository_dispatch:
+    types: [slopcodebot-research]
+permissions: {}
+jobs:
+  research:
+    # The factory version. Replace FACTORY_COMMIT with a full commit of software-factory-pieces.
+    # The broker must allow the same commit in `oidc_allowed_workflow_ref`.
+    uses: TheCloudPlumbingCo/software-factory-pieces/.github/workflows/research.lock.yml@FACTORY_COMMIT
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write # proves the run's identity to the broker and to Anthropic
+      issues: write # posts the answer
+      pull-requests: write # gh-aw asks for it with the comment permission

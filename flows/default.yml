@@ -1,0 +1,26 @@
+# The flow of every workspace. The shared workflow runs the `research` phase today, in one session.
+# The other phases say what comes next; nothing reads them yet.
+#   uses         a step of the factory's RPI skill
+#   reads        what the job gets
+#   approval     `required`: a person must merge the job's pull request before the next job starts
+#   on-feedback  the step that runs when the person asks for changes
+phases:
+  research:
+    jobs:
+      questions:
+        uses: rpi/create-research-questions
+        reads: [issue]
+        approval: none
+      research:
+        needs: questions
+        uses: rpi/create-research
+        reads: [questions]
+        approval: none
+  design:
+    needs: research
+    jobs:
+      discussion:
+        uses: rpi/create-design-discussion
+        reads: [issue, research]
+        approval: required
+        on-feedback: rpi/iterate-design-discussion

@@ -5,9 +5,13 @@
 | Path | Contents |
 |---|---|
 | `packages/core` | Bot logic: command parsing and card states. No cloud imports. |
-| `packages/github/rpi-workflow` | The GitHub Action that runs a command in a workspace repo. |
+| `.github/workflows/research.md` | The shared workflow that client workspace repos call. Run `gh aw compile research` after a change; never edit the `.lock.yml`. |
+| `packages/github/open-workspace` | Scripts of the shared workflow: make the folder the agent works in, and check its skills. |
+| `flows/default.yml` | The phases, jobs and approvals of every workspace. |
+| `packages/github/rpi-workflow` | The older Copilot Action that runs a command in a workspace repo. |
+| `examples/workspace` | A client's workspace repo, to copy. It holds settings only. Scripts belong in `packages/github`. |
 | `infra/azure` | The broker on Azure Container Apps, with its Terraform. |
-| `.github/workflows/workspace.yml` | The reusable workflow that workspace repos call. |
+| `.github/workflows/workspace.yml` | The older Copilot reusable workflow. |
 
 ## Commands
 

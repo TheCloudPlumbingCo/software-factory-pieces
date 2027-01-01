@@ -28,15 +28,18 @@ flowchart LR
 | Path | Contents |
 |---|---|
 | [`packages/core`](packages/core) | Bot logic: command parsing and card states. No cloud imports. |
-| [`packages/github/rpi-workflow`](packages/github/rpi-workflow) | The Action that runs a command in a workspace repo: check, clone, run agent, publish, report. |
+| [`.github/workflows/research.md`](.github/workflows/research.md) | The shared workflow that a client's workspace repo calls. Claude runs in it with [gh-aw](https://github.com/github/gh-aw). |
+| [`packages/github/open-workspace`](packages/github/open-workspace) | Its scripts: clone the listed repos, install the skills, write the guide. |
+| [`flows/default.yml`](flows/default.yml) | The phases, jobs and approvals of every workspace. |
+| [`examples/workspace`](examples/workspace) | A client's workspace repo, to copy into your organisation. It lists the repos that belong together. |
 | [`infra/azure`](infra/azure) | The broker: one Azure Container App, Cosmos DB, Key Vault. Terraform included. |
-| [`.github/workflows/workspace.yml`](.github/workflows/workspace.yml) | The reusable workflow that a workspace repo calls. |
+| [`packages/github/rpi-workflow`](packages/github/rpi-workflow), [`workspace.yml`](.github/workflows/workspace.yml) | The older Copilot Action and its reusable workflow. |
 
 ## Status
 
 | Part | State |
 |---|---|
-| GitHub `/research` | Built and deployed. |
+| GitHub `/research` | Built and deployed. The shared workflow is new and has no real run yet. |
 | Broker on Azure | Built. Tests use fakes for Cosmos DB and GitHub. |
 | Design, outline, implement phases | Not built. |
 
@@ -51,7 +54,9 @@ bun run test
 
 To deploy the broker, read [`infra/azure/README.md`](infra/azure/README.md). Copy `infra/azure/terraform/terraform.tfvars.example` to `terraform.tfvars` first.
 
-To use the workflow from a workspace repo, read [`packages/github/rpi-workflow/README.md`](packages/github/rpi-workflow/README.md).
+To create a workspace repo, read [`examples/workspace/README.md`](examples/workspace/README.md).
+
+To use the older Copilot workflow from a workspace repo, read [`packages/github/rpi-workflow/README.md`](packages/github/rpi-workflow/README.md).
 
 ## License
 
