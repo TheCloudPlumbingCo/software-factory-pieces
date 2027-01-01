@@ -1,0 +1,9 @@
+{
+	"name": "@software-factory/open-workspace",
+	"private": true,
+	"type": "module",
+	"description": "Scripts that make the folder an agent works in, from a client's workspace repo.",
+	"scripts": {
+		"test": "vitest --run"
+	}
+}

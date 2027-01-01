@@ -1,0 +1,8 @@
+{
+  "name": "shop",
+  "repos": [
+    "YOUR_ORG/shop-web",
+    "YOUR_ORG/shop-api",
+    "YOUR_ORG/shop-infra"
+  ]
+}
