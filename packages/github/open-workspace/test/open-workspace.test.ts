@@ -137,6 +137,13 @@ describe('the shared workflow', () => {
 		expect([...prompt.matchAll(/\(`(create-[a-z-]+)`\)/g)].map((match) => match[1])).toEqual(steps)
 	})
 
+	it('has its prompt in the lock file, because the caller has no research.md', () => {
+		const prompt = read('.github/workflows/research.md').split('\n# Research\n')[1] ?? ''
+		const line = prompt.split('\n').find((text) => text.startsWith('Read `AGENTS.md`')) ?? ''
+		expect(line).not.toBe('')
+		expect(read('.github/workflows/research.lock.yml')).toContain(line)
+	})
+
 	it('gets every permission it needs from the example caller', () => {
 		const needed = new Set<string>()
 		for (const block of read('.github/workflows/research.lock.yml').matchAll(/\n    permissions:\n((?:      .*\n)+)/g)) {
