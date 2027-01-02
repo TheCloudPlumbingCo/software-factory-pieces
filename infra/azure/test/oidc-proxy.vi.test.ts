@@ -1,7 +1,7 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { GITHUB_OIDC_ISSUER, makeOidcVerifier, oidcProxy, parseList } from '../src/OidcProxy'
+import { GITHUB_OIDC_ISSUER, makeOidcVerifier, oidcProxy } from '../src/OidcProxy'
 import { makeCosmosPendingResearch, makeMemoryPendingResearch, PENDING_TTL_SECONDS, type PendingResearchStore } from '../src/PendingResearch'
 import { makeFakeCosmos } from './support/fake-cosmos'
 
@@ -49,7 +49,7 @@ const setup = async (store: PendingResearchStore = makeMemoryPendingResearch(), 
 			comments.push({ issue: pending.issueNumber, markdown })
 		},
 		mintToken: async () => ({ token: 'ghs_minted' }),
-		allowedWorkflowRefs: parseList(`other/repo/x.yml@refs/heads/main, ${WORKFLOW}`),
+		allowedWorkflows: async () => ['other/repo/.github/workflows/x.yml@refs/heads/main', WORKFLOW],
 		warn: (reason) => void warnings.push(reason),
 	})
 	return { store, warnings, comments, proxy }
@@ -166,7 +166,7 @@ describe('oidcProxy refusals', () => {
 	it('refuses everything when no workflow ref is allowed', async () => {
 		const store = makeMemoryPendingResearch()
 		await store.create({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
-		const proxy = oidcProxy({ verify, store, comment: async () => {}, mintToken: async () => ({ token: 't' }), allowedWorkflowRefs: parseList('') })
+		const proxy = oidcProxy({ verify, store, comment: async () => {}, mintToken: async () => ({ token: 't' }), allowedWorkflows: async () => [] })
 		await expectRefused(await proxy(complete(await token())))
 	})
 
@@ -228,7 +228,7 @@ describe('oidcProxy workflow tokens', () => {
 			verify,
 			store,
 			comment: async () => {},
-			allowedWorkflowRefs: [WORKFLOW],
+			allowedWorkflows: async () => [WORKFLOW],
 			mintToken: async (kind, pending) => {
 				asked.push({ kind, pending })
 				return (mint ?? (async () => ({ token: 'ghs_minted' })))(kind, pending)
@@ -256,6 +256,41 @@ describe('oidcProxy workflow tokens', () => {
 		const { proxy, asked } = await setupMinting()
 		await expectRefused(await proxy(call('token/read', await token({ claims: { repository_id: '9' } }))))
 		expect(asked).toEqual([])
+	})
+
+	it('refuses every run and mints nothing when the list cannot be read', async () => {
+		const store = makeMemoryPendingResearch()
+		await store.create({ ...pendingRecord, expiresAt: Date.now() + 60_000 })
+		const warnings: Array<string> = []
+		let minted = 0
+		const proxy = oidcProxy({
+			verify,
+			store,
+			comment: async () => {},
+			allowedWorkflows: async () => {
+				throw new Error('the allowed workflows file answered 404')
+			},
+			mintToken: async () => ((minted += 1), { token: 'ghs_minted' }),
+			warn: (reason) => void warnings.push(reason),
+		})
+		await expectRefused(await proxy(call('token/read', await token())))
+		expect(minted).toBe(0)
+		expect(warnings).toEqual(['allowed workflows unavailable: the allowed workflows file answered 404'])
+		expect(await store.peek(DELIVERY, Date.now())).toBeDefined()
+	})
+
+	it('reads the list only for a run that it started', async () => {
+		const store = makeMemoryPendingResearch()
+		let reads = 0
+		const proxy = oidcProxy({
+			verify,
+			store,
+			comment: async () => {},
+			allowedWorkflows: async () => ((reads += 1), [WORKFLOW]),
+			mintToken: async () => ({ token: 'ghs_minted' }),
+		})
+		await expectRefused(await proxy(call('token/read', await token())))
+		expect(reads).toBe(0)
 	})
 
 	it('refuses a run from a workflow that is not allowed and mints nothing', async () => {
@@ -286,7 +321,7 @@ describe('oidcProxy workflow tokens', () => {
 			verify,
 			store,
 			comment: async () => {},
-			allowedWorkflowRefs: [WORKFLOW],
+			allowedWorkflows: async () => [WORKFLOW],
 			mintToken: async () => {
 				throw new Error('GitHub installation token request failed: 422 permissions not granted')
 			},

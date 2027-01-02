@@ -5,14 +5,15 @@
  * - `COSMOS_ENDPOINT`, `COSMOS_DATABASE`, `COSMOS_CONTAINER`: where pending runs live. The app signs in with its managed
  *   identity; no key is configured.
  * - `BROKER_PUBLIC_ORIGIN`: the origin the runner calls back, and the OIDC audience
- * - `OIDC_ALLOWED_WORKFLOW_REF`: a comma separated list of exact `job_workflow_ref` values
+ * - `ALLOWED_WORKFLOWS_FILE`: the GitHub file with the workflows that may ask for tokens, as `owner/repository/path@ref`
  */
 import { CosmosClient } from '@azure/cosmos'
 import { DefaultAzureCredential } from '@azure/identity'
 
+import { makeGithubAllowedWorkflows, parseGithubFile } from './AllowedWorkflows'
 import { githubRepo } from './GithubApp'
 import { makeCardMover } from './GithubProjects'
-import { makeOidcVerifier, oidcProxy, parseList } from './OidcProxy'
+import { makeOidcVerifier, oidcProxy } from './OidcProxy'
 import { fromCosmosContainer, makeCosmosPendingResearch } from './PendingResearch'
 import { makeServer, shutdown } from './server'
 import { makeWebhook } from './Webhook'
@@ -47,7 +48,7 @@ const server = makeServer({
 	researchSession: oidcProxy({
 		verify: makeOidcVerifier(brokerOrigin),
 		store: pending,
-		allowedWorkflowRefs: parseList(setting('OIDC_ALLOWED_WORKFLOW_REF')),
+		allowedWorkflows: makeGithubAllowedWorkflows(credentials, parseGithubFile(setting('ALLOWED_WORKFLOWS_FILE'))),
 		mintToken: makeWorkflowTokenMinter(credentials),
 		comment: async (run, markdown) => {
 			const repo = await githubRepo(credentials, { ...run, installationId: Number(run.installationId) })

@@ -44,7 +44,7 @@ The Container App gets these settings from Terraform:
 
 - `COSMOS_ENDPOINT`, `COSMOS_DATABASE`, `COSMOS_CONTAINER`
 - `BROKER_PUBLIC_ORIGIN`: the app's public address. The runner calls it back. It is also the OIDC audience.
-- `OIDC_ALLOWED_WORKFLOW_REF`: the exact `job_workflow_ref` values that may report. For a client that calls the shared workflow: `TheCloudPlumbingCo/software-factory-pieces/.github/workflows/research.lock.yml@<commit>`, with the commit in the client's `factory.yml`. Separate values with commas, so an old and a new version can both run.
+- `ALLOWED_WORKFLOWS_FILE`: the GitHub file with the workflows that may ask for tokens and report, as `owner/repository/path@ref`. Default: [`config/allowed-workflows.json`](../../config/allowed-workflows.json) on `main` of this repository. See "Allowed workflows".
 - `AZURE_CLIENT_ID`: the app's managed identity. The app signs in to Cosmos with it. No key is stored.
 - `PORT` (8080).
 - The GitHub settings, as Key Vault references: `GITHUB_WEBHOOK_SECRET`, `GITHUB_BOT_MENTION_NAME`, `GITHUB_APP_ID`, `GITHUB_PRIVATE_KEY`. Terraform also passes `GITHUB_BOT_USER_ID`. The broker does not read it now.
@@ -52,6 +52,15 @@ The Container App gets these settings from Terraform:
 `GITHUB_BOT_MENTION_NAME` must equal the name people write after `@`. With another name, the broker ignores every comment.
 
 Terraform does not create the secrets. Create them in the Key Vault with the names `GITHUB-WEBHOOK-SECRET`, `GITHUB-BOT-MENTION-NAME`, `GITHUB-BOT-USER-ID`, `GITHUB-APP-ID`, `GITHUB-PRIVATE-KEY` (dashes, not underscores).
+
+### Allowed workflows
+
+The broker gives a token only to a workflow in `config/allowed-workflows.json`. Each entry must equal the `job_workflow_ref` that GitHub signs for the run: `owner/repo/.github/workflows/file.yml@ref`. For a caller that uses a commit, the ref is the full commit. For a caller that uses `@main`, it is `refs/heads/main`.
+
+- **To change the list, merge a pull request.** The broker reads the file on each request. It needs no deployment.
+- **No file, no token.** If the broker cannot read the file, or one entry is not valid, it refuses every run.
+- **Protect the branch.** A person who can merge to it can allow a workflow.
+- **Same owner.** The broker reads the file with the GitHub App's access to the workspace repo's owner. Install the App on the repository with the file.
 
 ### The board card
 

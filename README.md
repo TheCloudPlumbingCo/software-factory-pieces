@@ -33,6 +33,7 @@ flowchart LR
 | [`packages/github/job-prompt`](packages/github/job-prompt) | One prompt template for every job of a flow. The workflow does not use it yet. |
 | [`flows/default.yml`](flows/default.yml) | The phases, jobs and approvals of every workspace. |
 | [`examples/workspace`](examples/workspace) | A client's workspace repo, to copy into your organisation. It lists the repos that belong together. |
+| [`config/allowed-workflows.json`](config/allowed-workflows.json) | The workflows that the broker gives tokens to. |
 | [`infra/azure`](infra/azure) | The broker: one Azure Container App, Cosmos DB, Key Vault. Terraform included. |
 | [`packages/github/rpi-workflow`](packages/github/rpi-workflow), [`workspace.yml`](.github/workflows/workspace.yml) | The older Copilot Action and its reusable workflow. |
 

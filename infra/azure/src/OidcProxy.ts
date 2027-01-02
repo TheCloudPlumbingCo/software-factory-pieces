@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose'
 
+import type { AllowedWorkflows } from './AllowedWorkflows'
 import type { PendingResearch, PendingResearchStore } from './PendingResearch'
 import type { MintWorkflowToken, WorkflowTokenKind } from './WorkflowTokens'
 
@@ -26,8 +27,8 @@ export const makeOidcVerifier = (
 export interface OidcProxyOptions {
 	readonly verify: OidcVerifier
 	readonly store: PendingResearchStore
-	/** Allowed `job_workflow_ref` values; each must equal the claim exactly. */
-	readonly allowedWorkflowRefs: ReadonlyArray<string>
+	/** Gives the allowed `job_workflow_ref` values; one must equal the claim exactly. When it throws, the run is refused. */
+	readonly allowedWorkflows: AllowedWorkflows
 	/** Makes the GitHub tokens a workflow asks for at `token/read` and `token/publish`. */
 	readonly mintToken: MintWorkflowToken
 	/** Posts a comment on the issue the run belongs to. */
@@ -36,13 +37,6 @@ export interface OidcProxyOptions {
 	/** Where the reason for a refusal goes; never a token. */
 	readonly warn?: (reason: string) => void
 }
-
-/** Split a comma separated setting into trimmed, non-empty values. */
-export const parseList = (value: string): ReadonlyArray<string> =>
-	value
-		.split(',')
-		.map((part) => part.trim())
-		.filter((part) => part !== '')
 
 const unauthorized = () => new Response('Unauthorized', { status: 401 })
 
@@ -110,8 +104,15 @@ export const oidcProxy =
 			return refuse('repository_id mismatch')
 		}
 		const workflowRef = claims.job_workflow_ref
-		if (typeof workflowRef !== 'string' || !options.allowedWorkflowRefs.includes(workflowRef)) {
-			return refuse('job_workflow_ref not allowed')
+		let allowed: ReadonlyArray<string>
+		try {
+			allowed = await options.allowedWorkflows(pending)
+		} catch (error) {
+			return refuse(`allowed workflows unavailable: ${error instanceof Error ? error.message : 'unknown'}`)
+		}
+		if (typeof workflowRef !== 'string' || !allowed.includes(workflowRef)) {
+			// GitHub signed this value. It is not a secret, and it shows which entry is missing.
+			return refuse(`job_workflow_ref not allowed: ${String(workflowRef)}`)
 		}
 
 		if (route.action === 'token') {

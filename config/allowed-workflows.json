@@ -1,0 +1,5 @@
+{
+  "workflows": [
+    "TheCloudPlumbingCo/software-factory-pieces/.github/workflows/research.lock.yml@refs/heads/main"
+  ]
+}
