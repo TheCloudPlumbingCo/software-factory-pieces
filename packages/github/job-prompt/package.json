@@ -1,0 +1,16 @@
+{
+	"name": "@software-factory/job-prompt",
+	"private": true,
+	"type": "module",
+	"description": "Makes the prompt of one flow job from one Markdown template.",
+	"scripts": {
+		"test": "vitest --run",
+		"typecheck": "tsc --noEmit -p tsconfig.json"
+	},
+	"devDependencies": {
+		"@types/node": "26.6.5",
+		"typescript": "7.0.2",
+		"vitest": "5.0.1",
+		"yaml": "2.9.1"
+	}
+}
