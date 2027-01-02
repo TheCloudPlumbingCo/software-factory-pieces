@@ -5,6 +5,8 @@ on:
   workflow_call:
   # The bot name of the GitHub App, such as my-app[bot]. The App starts every run.
   bots: ["${{ vars.FACTORY_BOT }}"]
+# Puts the prompt in the lock file. Without this, the run looks for research.md in the caller's repo and fails.
+inlined-imports: true
 engine:
   id: claude
   model: claude-haiku-5-5
