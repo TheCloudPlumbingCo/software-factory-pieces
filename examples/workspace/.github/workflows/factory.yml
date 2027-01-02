@@ -12,7 +12,7 @@ jobs:
     permissions:
       actions: read
       checks: read
-      contents: read
+      contents: write # saves the documents on the branch of the issue
       id-token: write # proves the run's identity to the broker and to Anthropic
-      issues: write # posts the answer
+      issues: write # comments on the issue
       pull-requests: write # gh-aw asks for it with the comment permission

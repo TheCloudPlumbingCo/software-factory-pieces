@@ -1,0 +1,20 @@
+{
+	"name": "@software-factory/job-documents",
+	"private": true,
+	"type": "module",
+	"description": "Checks the documents of a flow job, writes their metadata, and saves them on the branch of the issue.",
+	"scripts": {
+		"build": "bash build.sh",
+		"test": "vitest --run",
+		"typecheck": "tsc --noEmit -p tsconfig.json"
+	},
+	"devDependencies": {
+		"@types/mdast": "4.0.4",
+		"@types/node": "26.6.5",
+		"mdast-util-from-markdown": "2.1.0",
+		"mdast-util-to-string": "4.0.0",
+		"typescript": "7.0.2",
+		"vitest": "5.0.1",
+		"yaml": "2.9.1"
+	}
+}

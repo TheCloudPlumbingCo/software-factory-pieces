@@ -38,7 +38,22 @@ repos/<repo>/          the repos in workspace.json
 
 The names of the factory's skills (today `rpi`) are reserved. The run stops if you use one.
 
-Every workspace uses the flow in [`flows/default.yml`](../../flows/default.yml). Today the workflow runs its `research` phase: questions, then research, then one comment on the issue. Your own `workspaces/<id>/flow.yml` is not supported yet.
+Every workspace uses the flow in [`flows/default.yml`](../../flows/default.yml). Today the workflow runs its `research` phase: questions, then research. It saves the documents and comments on the issue. Your own `workspaces/<id>/flow.yml` is not supported yet.
+
+## Where the results go
+
+The issue says what you need, and people talk there. The documents are on a branch for that issue, and `main` stays clean.
+
+```text
+issue 7                                 branch issue-7
+  you:  @<bot> /research --ws shop      .agents/artifacts/issue-7/
+  bot:  summary, open questions   ──▶     01-request-….md
+        links to one exact commit         02-research-questions-….md
+  you:  @<bot> /research --ws shop        03-research-….md
+        Q1: <your answer>
+```
+
+A new run updates the same files in a new commit. An older comment still opens its own version. Do not change the files on the branch by hand during a run.
 
 ## Set up
 
@@ -71,6 +86,7 @@ To move to a newer factory version, add the new commit to `config/allowed-workfl
 ## Limits
 
 - **The list gives access.** The broker checks that the requester can write to the workspace repo. It does not check their access to each listed repo.
+- **The caller gives `contents: write`.** Only the job that saves the documents uses it. The agent never gets it.
 - **Readers see the findings.** Give access to this repo only to people who can read all the listed repos.
 - **Skills are instructions.** A person who can merge to a listed repo can add a skill there, and the agent can follow it. List only repos you trust.
 - **Research only.** The documents are not saved. The agent posts one comment, and it can be wrong.

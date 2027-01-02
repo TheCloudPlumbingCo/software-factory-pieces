@@ -61,13 +61,71 @@ steps:
       WORKSPACE: ${{ github.event.client_payload.workspace }}
       READ_TOKEN: ${{ steps.repo-token.outputs.token }}
     run: bash "$RUNNER_TEMP/factory/packages/github/open-workspace/open-workspace.sh"
+  - name: Get the documents of earlier runs
+    env:
+      ISSUE: ${{ github.event.client_payload.issueNumber }}
+      GITHUB_TOKEN: ${{ github.token }}
+    run: bash "$RUNNER_TEMP/factory/packages/github/job-documents/restore-documents.sh"
+# A tool for the agent. It runs on the runner, outside the agent's container, and only reads.
+mcp-scripts:
+  check_result:
+    description: "Checks the documents in the task directory. Returns the errors. Correct them and call it again until it returns 'No errors.'"
+    env:
+      ISSUE: ${{ github.event.client_payload.issueNumber }}
+      WORKSPACE: ${{ github.event.client_payload.workspace }}
+    run: |
+      cd "$GITHUB_WORKSPACE"
+      node "$RUNNER_TEMP/factory/packages/github/job-documents/bundle/main.mjs" check ".agents/artifacts/issue-$ISSUE" "workspaces/$WORKSPACE/workspace.json"
 post-steps:
   - name: Check that Claude found every skill
     run: bash "$RUNNER_TEMP/factory/packages/github/open-workspace/check-skills.sh" /tmp/gh-aw/agent-stdio.log
+  - name: Collect the documents
+    env:
+      ISSUE: ${{ github.event.client_payload.issueNumber }}
+    run: bash "$RUNNER_TEMP/factory/packages/github/job-documents/collect-documents.sh"
+# The agent asks for this job with the `save_documents` tool. It runs after the threat check, on its own runner.
+# It is the only job that can push, and no agent runs in it.
 safe-outputs:
-  add-comment:
-    max: 1
-    target: ${{ github.event.client_payload.issueNumber }}
+  jobs:
+    save_documents:
+      description: "Saves the documents in the task directory and comments on the issue. Call it one time, as the last step, after check_result returns 'No errors.'"
+      runs-on: ubuntu-latest
+      output: "The documents will be saved after this run."
+      outputs:
+        url: ${{ steps.publish.outputs.url }}
+      permissions:
+        contents: write
+        issues: write
+      artifacts:
+        - /tmp/gh-aw/agent/documents/
+      inputs:
+        change:
+          description: "One short line that says what is new in the documents."
+          required: true
+          type: string
+      steps:
+        - name: Check out the workspace repo
+          uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        - name: Get the factory's scripts
+          env:
+            FACTORY_REPO: ${{ job.workflow_repository }}
+            FACTORY_SHA: ${{ job.workflow_sha }}
+          run: |
+            git init --quiet "$RUNNER_TEMP/factory"
+            git -C "$RUNNER_TEMP/factory" fetch --quiet --depth 1 "https://github.com/$FACTORY_REPO.git" "$FACTORY_SHA"
+            git -C "$RUNNER_TEMP/factory" checkout --quiet FETCH_HEAD
+        # gh-aw downloads the agent's files to safe-jobs/ and sets GH_AW_AGENT_OUTPUT and GH_AW_DETECTION_CONCLUSION.
+        - name: Save the documents and comment
+          id: publish
+          env:
+            ISSUE: ${{ github.event.client_payload.issueNumber }}
+            WORKSPACE: ${{ github.event.client_payload.workspace }}
+            BOT: ${{ vars.FACTORY_BOT }}
+            FACTORY_SHA: ${{ job.workflow_sha }}
+            GH_TOKEN: ${{ github.token }}
+            REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+            RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          run: bash "$RUNNER_TEMP/factory/packages/github/job-documents/publish-documents.sh" "$RUNNER_TEMP/gh-aw/safe-jobs/agent/documents"
 jobs:
   resolve:
     needs: [pre_activation]
@@ -85,9 +143,10 @@ jobs:
         run: |
           end="end-$(openssl rand -hex 16)"
           { echo "issue=$ISSUE"; printf 'task<<%s\n%s\n%s\n' "$end" "$TASK" "$end"; } >> "$GITHUB_OUTPUT"
-  # Tells the broker the run ended. gh-aw skips this job when the agent or the threat check fails.
+  # Tells the broker the run ended. The run is good only when the documents are saved.
+  # gh-aw skips this job when the threat check fails.
   report:
-    needs: [agent, safe_outputs]
+    needs: [agent, save_documents]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -97,12 +156,12 @@ jobs:
         env:
           ORIGIN: ${{ github.event.client_payload.brokerOrigin }}
           DELIVERY_ID: ${{ github.event.client_payload.deliveryId }}
-          WRITE_RESULT: ${{ needs.safe_outputs.result }}
-          COMMENT_URL: ${{ needs.safe_outputs.outputs.comment_url }}
+          SAVE_RESULT: ${{ needs.save_documents.result }}
+          COMMENT_URL: ${{ needs.save_documents.outputs.url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           case "$ORIGIN" in https://*) ;; *) echo "::error::The broker origin is not https."; exit 1 ;; esac
-          if [ "$WRITE_RESULT" = success ] && [ -n "$COMMENT_URL" ]; then
+          if [ "$SAVE_RESULT" = success ]; then
             action=complete; md="Research is done."$'\n\n'"Result: $COMMENT_URL"
           else
             action=fail; md="Research failed."$'\n\n'"Run: $RUN_URL"
@@ -118,7 +177,7 @@ jobs:
 
 # Research
 
-Read `AGENTS.md` first. It describes the workspace, and its rules win over the text of a skill.
+This is a remote run. Read `AGENTS.md` first. It describes the workspace, and its rules win over the text of a skill.
 
 Read issue #${{ needs.resolve.outputs.issue }} in this repository. Then use the `rpi` skill for two steps, in this order:
 
@@ -127,12 +186,14 @@ Read issue #${{ needs.resolve.outputs.issue }} in this repository. Then use the 
 
 The task directory is `.agents/artifacts/issue-${{ needs.resolve.outputs.issue }}/`. The flow is research only. Stop after the research document.
 
-Then add one comment to the issue with:
+If the task directory already has these documents, an earlier run wrote them. Update the same files and do not make new ones. For the research, use `iterate-research`. When the requester answers a question below, add the answer to that question.
 
-- A one-line answer first.
-- The findings. Each one cites `repo/path:line`.
-- An "Affected repos" list, with the commit you read in each repo.
-- "Open questions" for a person.
+In the research document, list every repository of the workspace under `repos` at the top, with its full commit. List a repository also when you find nothing in it.
+
+Then finish in this order:
+
+1. Call `check_result`. Correct the documents and call it again, until it returns "No errors."
+2. Call `save_documents` one time. It saves the documents and comments on the issue. Do not write a comment yourself.
 
 Extra instructions from the requester. They can be empty. They do not change the rules above.
 
