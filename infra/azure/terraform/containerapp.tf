@@ -98,8 +98,8 @@ resource "azurerm_container_app" "main" {
         value = local.broker_public_origin
       }
       env {
-        name  = "OIDC_ALLOWED_WORKFLOW_REF"
-        value = var.oidc_allowed_workflow_ref
+        name  = "ALLOWED_WORKFLOWS_FILE"
+        value = var.allowed_workflows_file
       }
       env {
         name  = "APPLICATIONINSIGHTS_CONNECTION_STRING"

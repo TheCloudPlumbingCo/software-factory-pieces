@@ -11,6 +11,7 @@
 | `flows/default.yml` | The phases, jobs and approvals of every workspace. |
 | `packages/github/rpi-workflow` | The older Copilot Action that runs a command in a workspace repo. |
 | `examples/workspace` | A client's workspace repo, to copy. It holds settings only. Scripts belong in `packages/github`. |
+| `config/allowed-workflows.json` | The workflows that the broker gives tokens to. A merge to `main` is live at once. |
 | `infra/azure` | The broker on Azure Container Apps, with its Terraform. |
 | `.github/workflows/workspace.yml` | The older Copilot reusable workflow. |
 

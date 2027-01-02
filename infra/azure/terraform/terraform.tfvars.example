@@ -3,6 +3,6 @@
 # Who gets the monthly budget alert.
 budget_alert_emails = ["you@example.com"]
 
-# The exact job_workflow_ref values that may ask the broker for tokens and report back.
-# Comma-separated. Use the shared workflow at the commit in your workspace repo's factory.yml.
-oidc_allowed_workflow_ref = "TheCloudPlumbingCo/software-factory-pieces/.github/workflows/research.lock.yml@FACTORY_COMMIT"
+# The GitHub file with the workflows that may ask the broker for tokens: owner/repository/path@ref.
+# Use your own copy of this repository. Protect the branch: a person who can change the file can allow a workflow.
+allowed_workflows_file = "YOUR_ORG/software-factory-pieces/config/allowed-workflows.json@main"

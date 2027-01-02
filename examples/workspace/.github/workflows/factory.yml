@@ -7,7 +7,7 @@ permissions: {}
 jobs:
   research:
     # The factory version. Replace FACTORY_COMMIT with a full commit of software-factory-pieces.
-    # The broker must allow the same commit in `oidc_allowed_workflow_ref`.
+    # The same commit must be in config/allowed-workflows.json of that repository.
     uses: TheCloudPlumbingCo/software-factory-pieces/.github/workflows/research.lock.yml@FACTORY_COMMIT
     permissions:
       actions: read

@@ -58,7 +58,7 @@ You need a GitHub organisation, a GitHub App, the [broker](../../infra/azure/REA
    | `ANTHROPIC_WORKSPACE_ID` | `wrkspc_...` |
 
 5. Install the GitHub App on the workspace repo and on each listed repo.
-6. Add the factory workflow at the same commit to `oidc_allowed_workflow_ref` in the broker's `terraform.tfvars`, then deploy the broker:
+6. Add the factory workflow at the same commit to [`config/allowed-workflows.json`](../../config/allowed-workflows.json), with a pull request. The broker reads this file from the repository in its `ALLOWED_WORKFLOWS_FILE` setting. In your own organisation, that is your copy of this repository:
 
    ```text
    TheCloudPlumbingCo/software-factory-pieces/.github/workflows/research.lock.yml@<commit>
@@ -66,7 +66,7 @@ You need a GitHub organisation, a GitHub App, the [broker](../../infra/azure/REA
 
 7. Comment on an issue in the workspace repo: `@<bot> /research --ws <id>`.
 
-To move to a newer factory version, allow the new commit in the broker first. Then change the commit in `factory.yml`.
+To move to a newer factory version, add the new commit to `config/allowed-workflows.json` first. Then change the commit in `factory.yml`. The broker needs no deployment.
 
 ## Limits
 

@@ -70,8 +70,12 @@ variable "broker_public_origin" {
   default     = null
 }
 
-variable "oidc_allowed_workflow_ref" {
-  description = "Comma separated job_workflow_ref values (exact match) whose OIDC tokens may drive a research task."
+variable "allowed_workflows_file" {
+  description = <<-EOT
+    The GitHub file with the workflows that may ask the broker for tokens, as owner/repository/path@ref. The broker reads
+    it on each request, so a change to the file needs no deployment. Its repository needs the same owner as the workspace
+    repositories, and a rule that protects the ref.
+  EOT
   type        = string
-  default     = "TheCloudPlumbingCo/software-factory-pieces/.github/workflows/workspace.yml@refs/heads/main"
+  default     = "TheCloudPlumbingCo/software-factory-pieces/config/allowed-workflows.json@main"
 }
