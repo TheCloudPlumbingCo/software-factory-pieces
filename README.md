@@ -30,6 +30,7 @@ flowchart LR
 | [`packages/core`](packages/core) | Bot logic: command parsing and card states. No cloud imports. |
 | [`.github/workflows/research.md`](.github/workflows/research.md) | The shared workflow that a client's workspace repo calls. Claude runs in it with [gh-aw](https://github.com/github/gh-aw). |
 | [`packages/github/open-workspace`](packages/github/open-workspace) | Its scripts: clone the listed repos, install the skills, write the guide. |
+| [`packages/github/job-prompt`](packages/github/job-prompt) | One prompt template for every job of a flow. The workflow does not use it yet. |
 | [`flows/default.yml`](flows/default.yml) | The phases, jobs and approvals of every workspace. |
 | [`examples/workspace`](examples/workspace) | A client's workspace repo, to copy into your organisation. It lists the repos that belong together. |
 | [`infra/azure`](infra/azure) | The broker: one Azure Container App, Cosmos DB, Key Vault. Terraform included. |

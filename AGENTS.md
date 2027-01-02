@@ -7,6 +7,7 @@
 | `packages/core` | Bot logic: command parsing and card states. No cloud imports. |
 | `.github/workflows/research.md` | The shared workflow that client workspace repos call. Run `gh aw compile research` after a change; never edit the `.lock.yml`. |
 | `packages/github/open-workspace` | Scripts of the shared workflow: make the folder the agent works in, and check its skills. |
+| `packages/github/job-prompt` | `job.md`, the one prompt template for every flow job, and the TypeScript that fills it in. The workflow does not use it yet. |
 | `flows/default.yml` | The phases, jobs and approvals of every workspace. |
 | `packages/github/rpi-workflow` | The older Copilot Action that runs a command in a workspace repo. |
 | `examples/workspace` | A client's workspace repo, to copy. It holds settings only. Scripts belong in `packages/github`. |
