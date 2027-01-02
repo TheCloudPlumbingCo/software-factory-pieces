@@ -27,6 +27,7 @@ const env = (extra: Record<string, string> = {}) => ({
 	GITHUB_TOKEN: 'token',
 	GH_AW_DETECTION_CONCLUSION: 'success',
 	GH_AW_AGENT_OUTPUT: join(root, 'agent_output.json'),
+	GITHUB_OUTPUT: join(root, 'output'),
 	RETRY_SECONDS: '0',
 	...extra,
 })
@@ -67,7 +68,8 @@ describe('publish-documents.sh', () => {
 	}
 
 	it('saves the documents on the branch of the issue, and links to that commit', () => {
-		expect(publish('a')).toMatchObject({ code: 0, last: 'url=https://x/comment' })
+		expect(publish('a')).toMatchObject({ code: 0, out: expect.stringContaining('Saved as') })
+		expect(readFileSync(join(root, 'output'), 'utf8')).toBe('url=https://x/comment\n')
 		expect(files('issue-7').filter((file) => file.startsWith(TASK))).toHaveLength(3)
 		expect(files('main').some((file) => file.startsWith('.agents'))).toBe(false)
 		expect(git(remote, 'log', '-1', '--format=%B', 'issue-7')).toBe(`research: issue #7\n\nFound the delay\n\nRun: https://x/run/1\nFactory: ${'f'.repeat(40)}`)

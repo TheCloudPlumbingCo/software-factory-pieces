@@ -2,7 +2,8 @@
 # Checks the documents again, writes their metadata, saves them, and comments on the issue with links to that commit.
 # Run it in a checkout of the workspace repo that can push.
 #   usage: publish-documents.sh <folder with the documents>
-#   env: ISSUE, WORKSPACE, BOT, REPO_URL, RUN_URL, FACTORY_SHA, GH_TOKEN, GH_AW_AGENT_OUTPUT, GH_AW_DETECTION_CONCLUSION
+#   env: ISSUE, WORKSPACE, BOT, REPO_URL, RUN_URL, FACTORY_SHA, GH_TOKEN, GH_AW_AGENT_OUTPUT, GH_AW_DETECTION_CONCLUSION,
+#        GITHUB_OUTPUT (gets the url of the comment)
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 documents="$1"
@@ -26,4 +27,4 @@ body=$(mktemp)
 FOLDER_URL="$REPO_URL/blob/$commit/.agents/artifacts/issue-$ISSUE" COMMAND="@${BOT%\[bot\]} /research --ws $WORKSPACE" \
   node "$here/bundle/main.mjs" comment "$documents" "$map" > "$body"
 url=$(gh issue comment "$ISSUE" --body-file "$body")
-echo "url=$url" >> "${GITHUB_OUTPUT:-/dev/stdout}"
+echo "url=$url" >> "$GITHUB_OUTPUT"
