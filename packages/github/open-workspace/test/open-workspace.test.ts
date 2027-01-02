@@ -139,9 +139,16 @@ describe('the shared workflow', () => {
 
 	it('has its prompt in the lock file, because the caller has no research.md', () => {
 		const prompt = read('.github/workflows/research.md').split('\n# Research\n')[1] ?? ''
-		const line = prompt.split('\n').find((text) => text.startsWith('Read `AGENTS.md`')) ?? ''
+		const line = prompt.split('\n').find((text) => text.includes('Read `AGENTS.md`')) ?? ''
 		expect(line).not.toBe('')
 		expect(read('.github/workflows/research.lock.yml')).toContain(line)
+	})
+
+	it('gives the right to push to one job only, and that job has no agent', () => {
+		const jobs = read('.github/workflows/research.lock.yml').split(/\n(?=  [a-z_]+:\n)/)
+		const pushing = jobs.filter((job) => /\n      contents: write/.test(job))
+		expect(pushing.map((job) => job.trim().split(':')[0])).toEqual(['save_documents'])
+		expect(pushing[0]).not.toContain('claude-code')
 	})
 
 	it('gets every permission it needs from the example caller', () => {
